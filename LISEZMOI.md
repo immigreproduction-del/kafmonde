@@ -32,11 +32,11 @@ Depuis la 1.3.0 :
 - du 1er décembre au 6 janvier, la fenêtre, la barre des tâches et les notifications prennent l'icône avec un bonnet
   de Noël (`build/icon-noel.png`) ; le reste de l'année, l'icône normale. Le raccourci du Bureau garde l'icône de l'exe.
 
-Depuis la 1.3.1 :
+Depuis la 1.3.1 (et 1.3.2) :
 
 - la fenêtre garde la forme 16:9 des cartes (`setAspectRatio`) : la carte entière la remplit, ni rognée ni aplatie ;
-- agrandir (bouton, double-clic sur la barre, Windows + ↑) passe en plein écran : un écran agrandi garde la barre des tâches
-  et ne serait plus en 16:9 ; le bouton ⛶ du jeu, F11 ou le bouton « quitter le plein écran » en ressortent ;
+- agrandie, elle garde la barre des tâches : ce n'est plus tout à fait du 16:9, la carte reste entière et nette au milieu
+  et le jeu prolonge ses bords, floutés, dans les quelques pixels qui restent sur les côtés (1.3.2) ;
 - les boutons de Windows (réduire, agrandir, fermer) sont sur fond transparent : la barre du haut du jeu passe par-dessus la carte.
 
 Pour tester un Electron brut à côté de l'appli installée, ne pas lui laisser l'AppUserModelId `fr.immigreprod.kafmonde` :

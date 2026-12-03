@@ -171,7 +171,7 @@ ipcMain.on("kafmonde:window", (event, action) => {
   if (!(fromGame(event) || isAppPage(parse(event.senderFrame?.url))) || !win) return;
   if (action === "fullscreen") win.setFullScreen(!win.isFullScreen());
   else if (action === "minimize") win.minimize();
-  else if (action === "maximize") win.setFullScreen(!win.isFullScreen());
+  else if (action === "maximize") (win.isMaximized() ? win.unmaximize() : win.maximize());
   else if (action === "devtools") win.webContents.toggleDevTools();
 });
 
@@ -212,10 +212,9 @@ function createWindow() {
     },
   });
   win.setAspectRatio(16 / 9);
-  // Agrandir = plein écran : un écran agrandi garde la barre des tâches et n'est plus en 16:9.
-  // Le bouton de Windows, le double-clic sur la barre du haut et Windows + ↑ y mènent tous.
-  win.on("maximize", () => { win.unmaximize(); win.setFullScreen(true); });
-  if (saved.maximized || saved.fullscreen) win.setFullScreen(true);
+  // Agrandie, elle garde la barre des tâches (le jeu prolonge les bords de la carte dans ce qui dépasse du 16:9).
+  if (saved.maximized) win.maximize();
+  if (saved.fullscreen) win.setFullScreen(true);
   win.show();
 
   const wc = win.webContents;
