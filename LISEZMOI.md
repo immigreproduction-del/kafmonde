@@ -20,6 +20,13 @@ Depuis la 1.1.0 :
 - une pastille rouge sur l'icône de la barre des tâches, et l'icône qui clignote, tant qu'il y a des messages non lus ;
 - un pont `window.kafmondeApp` (preload.js) que le jeu utilise : état de la fenêtre, plein écran, notifications, pastille.
 
+Depuis la 1.2.0 :
+
+- la fluidité au-delà de l'écran : choisir 144 images par seconde dans les réglages du jeu sur un écran plus lent lève
+  la limite de Chromium (`disable-frame-rate-limit`, `disable-gpu-vsync`) au prochain lancement ; le jeu propose de
+  redémarrer, le choix est gardé dans `reglages.json` (dossier de l'appli) et le jeu plafonne lui-même à 144 ;
+- l'état de la fenêtre donne aussi la fréquence de l'écran (`displayHz`) et si la limite est levée.
+
 L'interface propre à l'appli (HUD, palette Ctrl K, roue des expressions, panneaux…) est servie par le site
 (`public/monde/appli.css` et `appli.js`, activés quand l'agent contient « kafmonde/ ») : la changer ne demande pas de nouvel installeur.
 

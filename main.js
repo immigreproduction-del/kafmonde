@@ -37,6 +37,20 @@ function forceIPv4() {
 }
 if (!flag) forceIPv4();
 
+// ---------------------------------------------------------------- images par seconde
+// Chromium suit la fréquence de l'écran (60 Hz le plus souvent). Pour viser 144 images par seconde sur un écran
+// plus lent, il faut lever cette limite au lancement (le jeu plafonne ensuite lui-même à 144) : le choix est gardé
+// dans reglages.json et vaut au prochain démarrage.
+const SETTINGS = () => path.join(app.getPath("userData"), "reglages.json");
+function loadSettings() {
+  try { return JSON.parse(fs.readFileSync(SETTINGS(), "utf8")) || {}; } catch { return {}; }
+}
+const unlocked = Boolean(loadSettings().unlock);
+if (unlocked) {
+  app.commandLine.appendSwitch("disable-frame-rate-limit");
+  app.commandLine.appendSwitch("disable-gpu-vsync");
+}
+
 // ---------------------------------------------------------------- où l'on peut aller dans la fenêtre
 const parse = (url) => { try { return new URL(url); } catch { return null; } };
 const inGame = (url) => url?.origin === ORIGIN && url.pathname.startsWith("/monde");
@@ -109,7 +123,8 @@ ipcMain.handle("kafmonde:compte", async (event, { action, username, password } =
 const fromGame = (event) => inGame(parse(event.senderFrame?.url));
 function windowState() {
   if (!win || win.isDestroyed()) return null;
-  return { fullscreen: win.isFullScreen(), maximized: win.isMaximized(), focused: win.isFocused(), bar: BAR_HEIGHT };
+  const display = screen.getDisplayMatching(win.getBounds());
+  return { fullscreen: win.isFullScreen(), maximized: win.isMaximized(), focused: win.isFocused(), bar: BAR_HEIGHT, displayHz: Math.round(display?.displayFrequency || 60), unlocked };
 }
 // Windows annonce parfois la sortie du plein écran avant de l'avoir faite : on relit l'état un peu après.
 let stateTimer = 0;
@@ -133,6 +148,20 @@ ipcMain.on("kafmonde:badge", (event, { count, image } = {}) => {
   const icon = n && typeof image === "string" && image.startsWith("data:image/png;base64,") ? nativeImage.createFromDataURL(image) : null;
   win.setOverlayIcon(icon && !icon.isEmpty() ? icon : null, n ? `${n} message${n > 1 ? "s" : ""}` : "");
   if (n && !win.isFocused()) win.flashFrame(true);
+});
+// hz : 30, 60, 144 ou 0 (l'écran). Renvoie { restart } quand il faut redémarrer pour que ça prenne.
+ipcMain.handle("kafmonde:hz", (event, hz) => {
+  if (!fromGame(event) || !win) return null;
+  const value = [30, 60, 144].includes(Number(hz)) ? Number(hz) : 0;
+  const screenHz = Math.round(screen.getDisplayMatching(win.getBounds())?.displayFrequency || 60);
+  const unlock = value > screenHz + 2;
+  try { fs.writeFileSync(SETTINGS(), JSON.stringify({ ...loadSettings(), hz: value, unlock })); } catch {}
+  return { restart: unlock && !unlocked, screenHz };
+});
+ipcMain.on("kafmonde:relaunch", (event) => {
+  if (!fromGame(event)) return;
+  app.relaunch();
+  app.exit(0);
 });
 ipcMain.on("kafmonde:window", (event, action) => {
   if (!(fromGame(event) || isAppPage(parse(event.senderFrame?.url))) || !win) return;

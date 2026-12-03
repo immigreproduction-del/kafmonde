@@ -1,6 +1,7 @@
 // Le pont entre les pages et l'appli.
 // - Pages de l'appli (connexion, hors ligne) : le kompte, et l'état de la fenêtre pour leur barre de titre.
-// - Le jeu (https, /monde) : notifications Windows, pastille de la barre des tâches, plein écran, état de la fenêtre.
+// - Le jeu (https, /monde) : notifications Windows, pastille de la barre des tâches, plein écran, état de la fenêtre,
+//   images par seconde (lever la limite de l'écran, redémarrer).
 // Le reste du site n'en reçoit rien.
 const { contextBridge, ipcRenderer } = require("electron");
 
@@ -25,5 +26,8 @@ if (location.protocol === "file:") {
     notify: (title, body, tag = "") => ipcRenderer.send("kafmonde:notify", { title: String(title), body: String(body), tag: String(tag) }),
     badge: (count, image = "") => ipcRenderer.send("kafmonde:badge", { count: Number(count) || 0, image: String(image) }),
     onOpen: (callback) => ipcRenderer.on("kafmonde:open", (_event, tag) => callback(tag)),
+    // 30, 60, 144 ou 0 (l'écran) ; renvoie { restart, screenHz }.
+    frameRate: (hz) => ipcRenderer.invoke("kafmonde:hz", Number(hz) || 0),
+    relaunch: () => ipcRenderer.send("kafmonde:relaunch"),
   });
 }
