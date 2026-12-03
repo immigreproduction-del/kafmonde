@@ -27,6 +27,14 @@ Depuis la 1.2.0 :
   redémarrer, le choix est gardé dans `reglages.json` (dossier de l'appli) et le jeu plafonne lui-même à 144 ;
 - l'état de la fenêtre donne aussi la fréquence de l'écran (`displayHz`) et si la limite est levée.
 
+Depuis la 1.3.0 :
+
+- du 1er décembre au 6 janvier, la fenêtre, la barre des tâches et les notifications prennent l'icône avec un bonnet
+  de Noël (`build/icon-noel.png`) ; le reste de l'année, l'icône normale. Le raccourci du Bureau garde l'icône de l'exe.
+
+Pour tester un Electron brut à côté de l'appli installée, ne pas lui laisser l'AppUserModelId `fr.immigreprod.kafmonde` :
+Windows regrouperait sa fenêtre avec l'appli dans la barre des tâches, avec le logo d'Electron.
+
 L'interface propre à l'appli (HUD, palette Ctrl K, roue des expressions, panneaux…) est servie par le site
 (`public/monde/appli.css` et `appli.js`, activés quand l'agent contient « kafmonde/ ») : la changer ne demande pas de nouvel installeur.
 

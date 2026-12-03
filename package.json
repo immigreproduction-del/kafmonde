@@ -1,7 +1,7 @@
 {
   "name": "kafmonde",
   "productName": "Kafmonde",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Le Kafmonde d'Immigré Production, dans sa propre fenêtre.",
   "author": "Immigré Production",
   "license": "UNLICENSED",
@@ -27,7 +27,7 @@
     "directories": { "output": "dist", "buildResources": "build" },
     "electronLanguages": ["fr", "en-US"],
     "compression": "maximum",
-    "files": ["main.js", "preload.js", "connexion.html", "hors-ligne.html", "build/icon.png"],
+    "files": ["main.js", "preload.js", "connexion.html", "hors-ligne.html", "build/icon.png", "build/icon-noel.png"],
     "win": {
       "target": "nsis",
       "icon": "build/icon.ico",

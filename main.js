@@ -19,6 +19,9 @@ const BACKGROUND = "#0d0a16";
 const BAR_HEIGHT = 48;
 const BAR = { color: "#0f0a1a", symbolColor: "#d9ccff", height: BAR_HEIGHT };
 const UPDATE_EVERY = 6 * 3600 * 1000;
+// L'icône : avec son bonnet de Noël du 1er décembre au 6 janvier (comme le jeu).
+const CHRISTMAS = (() => { const now = new Date(); return now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 6); })();
+const ICON = path.join(__dirname, "build", CHRISTMAS ? "icon-noel.png" : "icon.png");
 
 let win = null;
 
@@ -138,7 +141,7 @@ function pushState() {
 ipcMain.handle("kafmonde:state", (event) => (fromGame(event) || isAppPage(parse(event.senderFrame?.url)) ? windowState() : null));
 ipcMain.on("kafmonde:notify", (event, { title, body, tag } = {}) => {
   if (!fromGame(event) || !win || win.isFocused() || !Notification.isSupported()) return;
-  const note = new Notification({ title: String(title || "Kafmonde").slice(0, 80), body: String(body || "").slice(0, 200), icon: path.join(__dirname, "build", "icon.png"), silent: true });
+  const note = new Notification({ title: String(title || "Kafmonde").slice(0, 80), body: String(body || "").slice(0, 200), icon: ICON, silent: true });
   note.on("click", () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); win.webContents.send("kafmonde:open", String(tag || "")); });
   note.show();
 });
@@ -196,7 +199,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 800, ...(onScreen(saved.bounds) ? saved.bounds : {}),
     minWidth: 900, minHeight: 560, show: false, title: "Kafmonde", backgroundColor: BACKGROUND,
-    icon: path.join(__dirname, "build", "icon.png"), autoHideMenuBar: true,
+    icon: ICON, autoHideMenuBar: true,
     titleBarStyle: "hidden", titleBarOverlay: BAR,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"), additionalArguments: [`--kafmonde-version=${app.getVersion()}`],
