@@ -17,7 +17,8 @@ const OFFLINE = path.join(__dirname, "hors-ligne.html");
 const BACKGROUND = "#0d0a16";
 // La barre du haut est dessinée par le jeu (son en-tête) ; Windows n'y garde que ses trois boutons, à droite.
 const BAR_HEIGHT = 48;
-const BAR = { color: "#0f0a1a", symbolColor: "#d9ccff", height: BAR_HEIGHT };
+// Transparent : la barre du haut est posée sur la carte (en 16:9 sous elle), les boutons de Windows aussi.
+const BAR = { color: "#00000000", symbolColor: "#ffffff", height: BAR_HEIGHT };
 const UPDATE_EVERY = 6 * 3600 * 1000;
 // L'icône : avec son bonnet de Noël du 1er décembre au 6 janvier (comme le jeu).
 const CHRISTMAS = (() => { const now = new Date(); return now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 6); })();
@@ -170,7 +171,7 @@ ipcMain.on("kafmonde:window", (event, action) => {
   if (!(fromGame(event) || isAppPage(parse(event.senderFrame?.url))) || !win) return;
   if (action === "fullscreen") win.setFullScreen(!win.isFullScreen());
   else if (action === "minimize") win.minimize();
-  else if (action === "maximize") (win.isMaximized() ? win.unmaximize() : win.maximize());
+  else if (action === "maximize") win.setFullScreen(!win.isFullScreen());
   else if (action === "devtools") win.webContents.toggleDevTools();
 });
 
@@ -194,11 +195,15 @@ function reload(hard = false) {
 }
 
 // ---------------------------------------------------------------- la fenêtre
+const MIN_W = 960;
 function createWindow() {
   const saved = loadState();
+  // Les cartes sont en 16:9 : la fenêtre aussi, pour que la carte entière la remplisse sans être rognée ni aplatie.
+  const place = onScreen(saved.bounds) ? saved.bounds : {};
+  const width = Math.max(MIN_W, place.width || 1280);
   win = new BrowserWindow({
-    width: 1280, height: 800, ...(onScreen(saved.bounds) ? saved.bounds : {}),
-    minWidth: 900, minHeight: 560, show: false, title: "Kafmonde", backgroundColor: BACKGROUND,
+    ...place, width, height: Math.round(width * 9 / 16),
+    minWidth: MIN_W, minHeight: Math.round(MIN_W * 9 / 16), show: false, title: "Kafmonde", backgroundColor: BACKGROUND,
     icon: ICON, autoHideMenuBar: true,
     titleBarStyle: "hidden", titleBarOverlay: BAR,
     webPreferences: {
@@ -206,8 +211,11 @@ function createWindow() {
       contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, autoplayPolicy: "no-user-gesture-required",
     },
   });
-  if (saved.maximized) win.maximize();
-  if (saved.fullscreen) win.setFullScreen(true);
+  win.setAspectRatio(16 / 9);
+  // Agrandir = plein écran : un écran agrandi garde la barre des tâches et n'est plus en 16:9.
+  // Le bouton de Windows, le double-clic sur la barre du haut et Windows + ↑ y mènent tous.
+  win.on("maximize", () => { win.unmaximize(); win.setFullScreen(true); });
+  if (saved.maximized || saved.fullscreen) win.setFullScreen(true);
   win.show();
 
   const wc = win.webContents;
