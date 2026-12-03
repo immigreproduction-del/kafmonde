@@ -13,6 +13,16 @@ Ce que fait l'appli :
 - copier-coller au clic droit dans le tchat ;
 - l'appli se met à jour toute seule quand une nouvelle version est publiée (voir plus bas).
 
+Depuis la 1.1.0 :
+
+- une fenêtre sans cadre : la barre du jeu sert de barre de titre (on la glisse pour déplacer la fenêtre), les boutons Windows restent à droite ;
+- notifications Windows quand la fenêtre est en arrière-plan (chuchotement, demande d'ami) ; un clic ramène sur le jeu ;
+- une pastille rouge sur l'icône de la barre des tâches, et l'icône qui clignote, tant qu'il y a des messages non lus ;
+- un pont `window.kafmondeApp` (preload.js) que le jeu utilise : état de la fenêtre, plein écran, notifications, pastille.
+
+L'interface propre à l'appli (HUD, palette Ctrl K, roue des expressions, panneaux…) est servie par le site
+(`public/monde/appli.css` et `appli.js`, activés quand l'agent contient « kafmonde/ ») : la changer ne demande pas de nouvel installeur.
+
 ## Essayer
 
 ```

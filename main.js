@@ -2,7 +2,7 @@
 // Le jeu reste en ligne : ses mises à jour arrivent sans réinstaller (bouton ⟳ du jeu, ou F5).
 // Seule cette fenêtre (ce dossier) a besoin d'un nouvel installeur ; elle se met à jour toute seule
 // depuis les Releases GitHub (immigreproduction-del/kafmonde, voir LISEZMOI.md).
-const { app, BrowserWindow, Menu, dialog, ipcMain, net, screen, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, Notification, dialog, ipcMain, nativeImage, net, screen, session, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -15,6 +15,9 @@ const ORIGIN = GAME.origin;
 const LOGIN = path.join(__dirname, "connexion.html");
 const OFFLINE = path.join(__dirname, "hors-ligne.html");
 const BACKGROUND = "#0d0a16";
+// La barre du haut est dessinée par le jeu (son en-tête) ; Windows n'y garde que ses trois boutons, à droite.
+const BAR_HEIGHT = 48;
+const BAR = { color: "#0f0a1a", symbolColor: "#d9ccff", height: BAR_HEIGHT };
 const UPDATE_EVERY = 6 * 3600 * 1000;
 
 let win = null;
@@ -100,6 +103,45 @@ ipcMain.handle("kafmonde:compte", async (event, { action, username, password } =
   return result;
 });
 
+// ---------------------------------------------------------------- le pont avec le jeu
+// Le jeu (et seulement lui) peut demander une notification Windows, une pastille sur l'icône de la barre des tâches,
+// faire clignoter la fenêtre, et passer en plein écran. Il reçoit l'état de la fenêtre pour caler son en-tête.
+const fromGame = (event) => inGame(parse(event.senderFrame?.url));
+function windowState() {
+  if (!win || win.isDestroyed()) return null;
+  return { fullscreen: win.isFullScreen(), maximized: win.isMaximized(), focused: win.isFocused(), bar: BAR_HEIGHT };
+}
+// Windows annonce parfois la sortie du plein écran avant de l'avoir faite : on relit l'état un peu après.
+let stateTimer = 0;
+function pushState() {
+  clearTimeout(stateTimer);
+  stateTimer = setTimeout(() => {
+    const state = windowState();
+    if (state) win.webContents.send("kafmonde:state", state);
+  }, 60);
+}
+ipcMain.handle("kafmonde:state", (event) => (fromGame(event) || isAppPage(parse(event.senderFrame?.url)) ? windowState() : null));
+ipcMain.on("kafmonde:notify", (event, { title, body, tag } = {}) => {
+  if (!fromGame(event) || !win || win.isFocused() || !Notification.isSupported()) return;
+  const note = new Notification({ title: String(title || "Kafmonde").slice(0, 80), body: String(body || "").slice(0, 200), icon: path.join(__dirname, "build", "icon.png"), silent: true });
+  note.on("click", () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); win.webContents.send("kafmonde:open", String(tag || "")); });
+  note.show();
+});
+ipcMain.on("kafmonde:badge", (event, { count, image } = {}) => {
+  if (!fromGame(event) || !win) return;
+  const n = Math.max(0, Math.min(99, count | 0));
+  const icon = n && typeof image === "string" && image.startsWith("data:image/png;base64,") ? nativeImage.createFromDataURL(image) : null;
+  win.setOverlayIcon(icon && !icon.isEmpty() ? icon : null, n ? `${n} message${n > 1 ? "s" : ""}` : "");
+  if (n && !win.isFocused()) win.flashFrame(true);
+});
+ipcMain.on("kafmonde:window", (event, action) => {
+  if (!(fromGame(event) || isAppPage(parse(event.senderFrame?.url))) || !win) return;
+  if (action === "fullscreen") win.setFullScreen(!win.isFullScreen());
+  else if (action === "minimize") win.minimize();
+  else if (action === "maximize") (win.isMaximized() ? win.unmaximize() : win.maximize());
+  else if (action === "devtools") win.webContents.toggleDevTools();
+});
+
 // ---------------------------------------------------------------- touches
 function keys(event, input) {
   if (input.type !== "keyDown") return;
@@ -124,10 +166,11 @@ function createWindow() {
   const saved = loadState();
   win = new BrowserWindow({
     width: 1280, height: 800, ...(onScreen(saved.bounds) ? saved.bounds : {}),
-    minWidth: 640, minHeight: 480, show: false, title: "Kafmonde", backgroundColor: BACKGROUND,
+    minWidth: 900, minHeight: 560, show: false, title: "Kafmonde", backgroundColor: BACKGROUND,
     icon: path.join(__dirname, "build", "icon.png"), autoHideMenuBar: true,
+    titleBarStyle: "hidden", titleBarOverlay: BAR,
     webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
+      preload: path.join(__dirname, "preload.js"), additionalArguments: [`--kafmonde-version=${app.getVersion()}`],
       contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, autoplayPolicy: "no-user-gesture-required",
     },
   });
@@ -163,6 +206,9 @@ function createWindow() {
   let saveTimer = 0;
   const later = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveState, 800); };
   for (const name of ["resize", "move", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) win.on(name, later);
+  for (const name of ["maximize", "unmaximize", "enter-full-screen", "leave-full-screen", "focus", "blur", "resize"]) win.on(name, pushState);
+  // Revenir sur la fenêtre éteint le clignotement de la barre des tâches.
+  win.on("focus", () => win.flashFrame(false));
   wc.on("zoom-changed", later);
   win.on("close", saveState);
   win.on("closed", () => { win = null; });
