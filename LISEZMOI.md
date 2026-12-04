@@ -39,6 +39,15 @@ Depuis la 1.3.1 (et 1.3.2) :
   et le jeu prolonge ses bords, floutés, dans les quelques pixels qui restent sur les côtés (1.3.2) ;
 - les boutons de Windows (réduire, agrandir, fermer) sont sur fond transparent : la barre du haut du jeu passe par-dessus la carte.
 
+Depuis la 1.4.0 :
+
+- appli réduite, le perso du joueur se promène sur la barre des tâches : une fenêtre transparente toujours devant, posée
+  juste au-dessus de la barre, qui charge `/monde/bureau.html` (servie par le site, comme le jeu ; la souris la traverse
+  sauf sur le perso). Il porte le compte des messages au-dessus de la tête. Clic : retour au jeu ; clic droit : il se
+  range. Réglage `pet` dans `reglages.json`, depuis les réglages du jeu (`kafmondeApp.pet`) ;
+- les images et les sons du site restent plus longtemps dans le cache (une semaine pour un fichier `?v=…`, puis vérifiés
+  en fond), avec 1 Go de place : le jeu y télécharge une fois, en fond, les décors de toutes les cartes (`appli.js`).
+
 Pour tester un Electron brut à côté de l'appli installée, ne pas lui laisser l'AppUserModelId `fr.immigreprod.kafmonde` :
 Windows regrouperait sa fenêtre avec l'appli dans la barre des tâches, avec le logo d'Electron.
 

@@ -55,6 +55,23 @@ if (unlocked) {
   app.commandLine.appendSwitch("disable-gpu-vsync");
 }
 
+// ---------------------------------------------------------------- les cartes gardées sur le disque
+// Le jeu télécharge une fois, en fond, les décors et les sons de toutes les cartes (appli.js) ; le cache de l'appli
+// les garde longtemps (keepMedia) et a la place qu'il faut pour eux (1 Go au plus).
+app.commandLine.appendSwitch("disk-cache-size", String(1024 * 1024 * 1024));
+const MEDIA = /\.(webp|png|jpe?g|gif|svg|mp3|m4a|ogg|wav|mp4|webm|glb|ttf|woff2?)$/i;
+// Le site dit « une heure » pour ses images et ses sons. Dans l'appli : une semaine pour un fichier versionné (?v=…,
+// changé à chaque nouvelle version), une heure pour les autres ; au-delà, il sert encore ce qu'il a tout de suite et
+// vérifie en fond s'il y a du neuf (stale-while-revalidate).
+function keepMedia(details, callback) {
+  const url = parse(details.url);
+  if (details.method !== "GET" || details.statusCode !== 200 || url?.origin !== ORIGIN || !MEDIA.test(url.pathname)) return callback({});
+  const headers = {};
+  for (const [name, value] of Object.entries(details.responseHeaders || {})) if (name.toLowerCase() !== "cache-control") headers[name] = value;
+  headers["Cache-Control"] = [`public, max-age=${/[?&]v=/.test(url.search) ? 604800 : 3600}, stale-while-revalidate=2592000`];
+  callback({ responseHeaders: headers });
+}
+
 // ---------------------------------------------------------------- où l'on peut aller dans la fenêtre
 const parse = (url) => { try { return new URL(url); } catch { return null; } };
 const inGame = (url) => url?.origin === ORIGIN && url.pathname.startsWith("/monde");
@@ -152,6 +169,8 @@ ipcMain.on("kafmonde:badge", (event, { count, image } = {}) => {
   const icon = n && typeof image === "string" && image.startsWith("data:image/png;base64,") ? nativeImage.createFromDataURL(image) : null;
   win.setOverlayIcon(icon && !icon.isEmpty() ? icon : null, n ? `${n} message${n > 1 ? "s" : ""}` : "");
   if (n && !win.isFocused()) win.flashFrame(true);
+  petCount = n;
+  if (pet && !pet.isDestroyed()) pet.webContents.send("kafmonde:pet-count", n);
 });
 // hz : 30, 60, 144 ou 0 (l'écran). Renvoie { restart } quand il faut redémarrer pour que ça prenne.
 ipcMain.handle("kafmonde:hz", (event, hz) => {
@@ -173,6 +192,88 @@ ipcMain.on("kafmonde:window", (event, action) => {
   else if (action === "minimize") win.minimize();
   else if (action === "maximize") (win.isMaximized() ? win.unmaximize() : win.maximize());
   else if (action === "devtools") win.webContents.toggleDevTools();
+});
+
+// ---------------------------------------------------------------- le perso sur le bureau
+// Appli réduite : le perso du joueur se promène sur la barre des tâches (monde/bureau.html, servie par le site, comme le
+// jeu), dans une fenêtre transparente toujours devant, posée juste au-dessus de la barre. La souris la traverse, sauf
+// sur le perso : un clic ramène le jeu, un clic droit le range jusqu'à la prochaine fois. Réglage : reglages.json, pet.
+const PET_HEIGHT = 240;
+// Cloudflare Pages sert /monde/bureau.html sous /monde/bureau (sans .html).
+const PET_PAGE = /^\/monde\/bureau(\.html)?$/;
+let pet = null;
+let petCount = 0;
+const petOn = () => loadSettings().pet !== false;
+const fromPet = (event) => {
+  const url = parse(event.senderFrame?.url);
+  return url?.origin === ORIGIN && PET_PAGE.test(url.pathname);
+};
+function petBounds() {
+  const area = screen.getDisplayMatching(win.getNormalBounds()).workArea;
+  return { x: area.x, y: area.y + area.height - PET_HEIGHT, width: area.width, height: PET_HEIGHT };
+}
+async function showPet() {
+  if (!win || !petOn() || !inGame(parse(win.webContents.getURL()))) return;
+  let look = null;
+  try { look = JSON.parse(await win.webContents.executeJavaScript("JSON.stringify(window.WorldLook?.get?.() || null)")); } catch {}
+  // Le temps de lire son apparence, il a pu revenir sur la fenêtre.
+  if (!win || !win.isMinimized()) return;
+  const bounds = petBounds();
+  if (pet && !pet.isDestroyed()) {
+    pet.setBounds(bounds);
+    pet.webContents.send("kafmonde:pet-show", { look, count: petCount });
+    pet.showInactive();
+    return;
+  }
+  pet = new BrowserWindow({
+    ...bounds, show: false, frame: false, transparent: true, backgroundColor: "#00000000", hasShadow: false,
+    resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    skipTaskbar: true, focusable: false, title: "Kafmonde", icon: ICON,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+  });
+  pet.setAlwaysOnTop(true, "floating");
+  pet.setIgnoreMouseEvents(true, { forward: true });
+  const wc = pet.webContents;
+  wc.on("will-navigate", (event) => event.preventDefault());
+  wc.setWindowOpenHandler(() => ({ action: "deny" }));
+  wc.on("context-menu", (event) => event.preventDefault());
+  // Le site injoignable : pas de perso, rien d'autre.
+  wc.on("did-fail-load", (event, code, description, url, mainFrame) => { if (mainFrame) hidePet(); });
+  pet.once("ready-to-show", () => { if (pet && win?.isMinimized()) pet.showInactive(); });
+  pet.on("closed", () => { pet = null; });
+  const url = new URL("/monde/bureau.html", ORIGIN);
+  url.searchParams.set("look", JSON.stringify(look || {}));
+  url.searchParams.set("n", String(petCount));
+  wc.loadURL(url.href);
+}
+function hidePet() {
+  if (pet && !pet.isDestroyed()) {
+    pet.setIgnoreMouseEvents(true, { forward: true });
+    pet.hide();
+  }
+}
+function backToGame() {
+  hidePet();
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+ipcMain.on("kafmonde:pet", (event, action) => {
+  if (!fromPet(event) || !pet || pet.isDestroyed()) return;
+  if (action === "over") pet.setIgnoreMouseEvents(false);
+  else if (action === "out") pet.setIgnoreMouseEvents(true, { forward: true });
+  else if (action === "open") backToGame();
+  else if (action === "hide") hidePet();
+});
+// Le réglage, depuis le jeu : on (true/false) pour le changer ; renvoie l'état.
+ipcMain.handle("kafmonde:pet-setting", (event, on) => {
+  if (!fromGame(event)) return null;
+  if (typeof on === "boolean") {
+    try { fs.writeFileSync(SETTINGS(), JSON.stringify({ ...loadSettings(), pet: on })); } catch {}
+    if (!on && pet && !pet.isDestroyed()) pet.destroy();
+  }
+  return petOn();
 });
 
 // ---------------------------------------------------------------- touches
@@ -247,10 +348,16 @@ function createWindow() {
   for (const name of ["resize", "move", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) win.on(name, later);
   for (const name of ["maximize", "unmaximize", "enter-full-screen", "leave-full-screen", "focus", "blur", "resize"]) win.on(name, pushState);
   // Revenir sur la fenêtre éteint le clignotement de la barre des tâches.
-  win.on("focus", () => win.flashFrame(false));
+  win.on("focus", () => { win.flashFrame(false); hidePet(); });
+  // Réduite : son perso sort sur la barre des tâches ; revenue, il rentre.
+  win.on("minimize", () => { showPet().catch(() => {}); });
+  win.on("restore", hidePet);
   wc.on("zoom-changed", later);
   win.on("close", saveState);
-  win.on("closed", () => { win = null; });
+  win.on("closed", () => {
+    win = null;
+    if (pet && !pet.isDestroyed()) pet.destroy();
+  });
 
   wc.loadURL(GAME.href);
 }
@@ -285,13 +392,12 @@ else {
   Menu.setApplicationMenu(null);
   app.on("second-instance", () => {
     if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
+    backToGame();
   });
   app.whenReady().then(() => {
     // Le jeu n'a besoin ni du micro, ni de la caméra, ni de la position.
     session.defaultSession.setPermissionRequestHandler((contents, permission, callback) => callback(["fullscreen", "clipboard-sanitized-write"].includes(permission)));
+    session.defaultSession.webRequest.onHeadersReceived({ urls: ["*://*/*"] }, keepMedia);
     createWindow();
     updates();
   });
