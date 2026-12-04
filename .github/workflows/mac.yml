@@ -1,0 +1,68 @@
+# L'appli Mac : fabriquée sur un Mac de GitHub à chaque nouvelle Release (créée depuis Windows avec l'installeur),
+# puis déposée dans la même Release sous le nom Kafmonde-Mac.dmg. Pour une Release déjà publiée : « Run workflow » avec
+# son tag. L'appli n'est pas signée par Apple (signature « ad hoc ») : la première fois, le Mac demande de l'autoriser
+# dans Réglages système > Confidentialité et sécurité > Ouvrir quand même.
+name: Appli Mac
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag de la Release où déposer l'appli Mac (ex. v1.5.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Fabriquer l'appli (Intel et Apple Silicon)
+        run: npx electron-builder --mac --universal --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Vérifier la signature
+        run: |
+          ls -la dist
+          codesign --verify --deep --verbose=2 dist/mac-universal/Kafmonde.app
+          lipo -archs dist/mac-universal/Kafmonde.app/Contents/MacOS/Kafmonde
+
+      - name: Lancer l'appli et prendre une capture
+        continue-on-error: true
+        run: |
+          dist/mac-universal/Kafmonde.app/Contents/MacOS/Kafmonde > app.log 2>&1 &
+          sleep 25
+          screencapture -x capture-mac.png || true
+          pkill -f "Kafmonde.app" || true
+          tail -20 app.log || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capture-mac
+          path: |
+            capture-mac.png
+            app.log
+          if-no-files-found: ignore
+
+      - name: Déposer l'appli dans la Release
+        run: gh release upload "$TAG" dist/Kafmonde-Mac.dmg --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -25,6 +25,9 @@ const CHRISTMAS = (() => { const now = new Date(); return now.getMonth() === 11 
 const ICON = path.join(__dirname, "build", CHRISTMAS ? "icon-noel.png" : "icon.png");
 
 let win = null;
+// Sur Mac : les trois boutons ronds à gauche, le menu de l'appli en haut de l'écran, la pastille sur l'icône du Dock.
+const MAC = process.platform === "darwin";
+const DOWNLOAD_MAC = "https://github.com/immigreproduction-del/kafmonde/releases/latest/download/Kafmonde-Mac.dmg";
 
 // ---------------------------------------------------------------- IPv4 pour le site et le serveur du jeu
 // Chez certains opérateurs (Free), la route IPv6 vers Cloudflare rame : 1 à 3 s par aller-retour au lieu
@@ -167,8 +170,13 @@ ipcMain.on("kafmonde:badge", (event, { count, image } = {}) => {
   if (!fromGame(event) || !win) return;
   const n = Math.max(0, Math.min(99, count | 0));
   const icon = n && typeof image === "string" && image.startsWith("data:image/png;base64,") ? nativeImage.createFromDataURL(image) : null;
-  win.setOverlayIcon(icon && !icon.isEmpty() ? icon : null, n ? `${n} message${n > 1 ? "s" : ""}` : "");
-  if (n && !win.isFocused()) win.flashFrame(true);
+  if (MAC) {
+    app.dock?.setBadge(n ? (n > 9 ? "9+" : String(n)) : "");
+    if (n && !win.isFocused()) app.dock?.bounce("informational");
+  } else {
+    win.setOverlayIcon(icon && !icon.isEmpty() ? icon : null, n ? `${n} message${n > 1 ? "s" : ""}` : "");
+    if (n && !win.isFocused()) win.flashFrame(true);
+  }
   petCount = n;
   if (pet && !pet.isDestroyed()) pet.webContents.send("kafmonde:pet-count", n);
 });
@@ -335,7 +343,7 @@ function createWindow() {
     ...place, width, height: Math.round(width * 9 / 16),
     minWidth: MIN_W, minHeight: Math.round(MIN_W * 9 / 16), show: false, title: "Kafmonde", backgroundColor: BACKGROUND,
     icon: ICON, autoHideMenuBar: true,
-    titleBarStyle: "hidden", titleBarOverlay: BAR,
+    ...(MAC ? { titleBarStyle: "hidden", trafficLightPosition: { x: 16, y: 17 } } : { titleBarStyle: "hidden", titleBarOverlay: BAR }),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"), additionalArguments: [`--kafmonde-version=${app.getVersion()}`],
       contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, autoplayPolicy: "no-user-gesture-required",
@@ -377,7 +385,7 @@ function createWindow() {
   for (const name of ["resize", "move", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) win.on(name, later);
   for (const name of ["maximize", "unmaximize", "enter-full-screen", "leave-full-screen", "focus", "blur", "resize"]) win.on(name, pushState);
   // Revenir sur la fenêtre éteint le clignotement de la barre des tâches.
-  win.on("focus", () => { win.flashFrame(false); hidePet(); });
+  win.on("focus", () => { if (!MAC) win.flashFrame(false); hidePet(); });
   // Réduite : son perso sort sur la barre des tâches ; revenue, il rentre.
   win.on("minimize", () => { showPet().catch(() => {}); });
   win.on("restore", hidePet);
@@ -395,6 +403,7 @@ function createWindow() {
 // Elle lit latest.yml dans la dernière Release GitHub ; sans réseau ou sans Release, rien ne se passe.
 function updates() {
   if (!app.isPackaged) return;
+  if (MAC) return macUpdates();
   const { autoUpdater } = require("electron-updater");
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
@@ -413,12 +422,58 @@ function updates() {
   setInterval(check, UPDATE_EVERY);
 }
 
+// Sur Mac, l'appli n'est pas signée par Apple : elle ne peut pas se remplacer toute seule. Elle regarde la version de la
+// dernière Release (le latest.yml de Windows, même numéro) et propose de télécharger la nouvelle.
+function macUpdates() {
+  let told = "";
+  const newer = (a, b) => {
+    const x = a.split(".").map(Number), y = b.split(".").map(Number);
+    for (let i = 0; i < 3; i += 1) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    return false;
+  };
+  const check = async () => {
+    try {
+      const response = await net.fetch("https://github.com/immigreproduction-del/kafmonde/releases/latest/download/latest.yml", { cache: "no-store" });
+      const version = /^version:\s*([\d.]+)/m.exec(await response.text())?.[1];
+      if (!version || version === told || !newer(version, app.getVersion()) || !win) return;
+      told = version;
+      const { response: choice } = await dialog.showMessageBox(win, {
+        type: "info", title: "Kafmonde", buttons: ["Télécharger", "Plus tard"], defaultId: 0, cancelId: 1,
+        message: `La version ${version} de l'appli Kafmonde est sortie.`,
+        detail: "Télécharge-la, puis glisse Kafmonde dans Applications pour remplacer l'ancienne.",
+      });
+      if (choice === 0) shell.openExternal(DOWNLOAD_MAC);
+    } catch {}
+  };
+  check();
+  setInterval(check, UPDATE_EVERY);
+}
+
+// Le menu de l'appli sur Mac (sans lui, Cmd+Q, Cmd+C et Cmd+V ne marchent pas). Sur Windows, aucun menu.
+function macMenu() {
+  return Menu.buildFromTemplate([
+    { label: "Kafmonde", submenu: [
+      { role: "about", label: "À propos de Kafmonde" }, { type: "separator" },
+      { role: "hide", label: "Masquer Kafmonde" }, { role: "hideOthers", label: "Masquer les autres" }, { role: "unhide", label: "Tout afficher" },
+      { type: "separator" }, { role: "quit", label: "Quitter Kafmonde" },
+    ] },
+    { label: "Édition", submenu: [
+      { role: "undo", label: "Annuler" }, { role: "redo", label: "Rétablir" }, { type: "separator" },
+      { role: "cut", label: "Couper" }, { role: "copy", label: "Copier" }, { role: "paste", label: "Coller" }, { role: "selectAll", label: "Tout sélectionner" },
+    ] },
+    { label: "Fenêtre", submenu: [
+      { role: "minimize", label: "Placer dans le Dock" }, { role: "zoom", label: "Agrandir" },
+      { role: "togglefullscreen", label: "Plein écran" }, { type: "separator" }, { role: "front", label: "Tout ramener au premier plan" },
+    ] },
+  ]);
+}
+
 // ---------------------------------------------------------------- démarrage
 // Une seule fenêtre : relancer l'appli ramène celle qui est ouverte.
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.setAppUserModelId("fr.immigreprod.kafmonde");
-  Menu.setApplicationMenu(null);
+  if (!MAC) app.setAppUserModelId("fr.immigreprod.kafmonde");
+  Menu.setApplicationMenu(MAC ? macMenu() : null);
   app.on("second-instance", () => {
     if (!win) return;
     backToGame();
@@ -427,6 +482,8 @@ else {
     // Le jeu n'a besoin ni du micro, ni de la caméra, ni de la position.
     session.defaultSession.setPermissionRequestHandler((contents, permission, callback) => callback(["fullscreen", "clipboard-sanitized-write"].includes(permission)));
     session.defaultSession.webRequest.onHeadersReceived({ urls: ["*://*/*"] }, keepMedia);
+    // L'icône du Dock suit celle de la saison (bonnet de Noël en décembre).
+    if (MAC) app.dock?.setIcon(ICON);
     createWindow();
     updates();
   });

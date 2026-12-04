@@ -1,7 +1,7 @@
 {
   "name": "kafmonde",
   "productName": "Kafmonde",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "description": "Le Kafmonde d'Immigré Production, dans sa propre fenêtre.",
   "author": "Immigré Production",
   "license": "UNLICENSED",
@@ -11,7 +11,8 @@
   "scripts": {
     "start": "electron .",
     "local": "electron . --adresse=http://127.0.0.1:8788/monde/?as=zorglub",
-    "installeur": "electron-builder --win nsis"
+    "installeur": "electron-builder --win nsis",
+    "mac": "electron-builder --mac --universal --publish never"
   },
   "dependencies": {
     "electron-updater": "6.8.9"
@@ -33,6 +34,16 @@
       "icon": "build/icon.ico",
       "artifactName": "Kafmonde-Setup.${ext}"
     },
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["universal"] }],
+      "icon": "build/icon.png",
+      "category": "public.app-category.games",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Kafmonde-Mac.${ext}"
+    },
+    "dmg": { "title": "Kafmonde", "artifactName": "Kafmonde-Mac.${ext}" },
     "nsis": {
       "oneClick": true,
       "perMachine": false,

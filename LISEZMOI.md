@@ -54,6 +54,14 @@ Depuis la 1.4.2 : l'appli suit elle-même le curseur (`screen.getCursorScreenPoi
 la souris que sur le perso (sa place lui est dite par la page, `kafmonde:pet-box`) ; `setIgnoreMouseEvents` avec
 `forward` ne transmettait pas les mouvements sur tous les PC (on ne pouvait pas l'attraper).
 
+Depuis la 1.5.0 : une version **Mac** (`Kafmonde-Mac.dmg`, Intel et Apple Silicon), fabriquée par GitHub Actions
+(`.github/workflows/mac.yml`) sur un Mac de GitHub dès qu'une Release est publiée, et déposée dans la même Release.
+Pour une Release déjà publiée : onglet Actions > « Appli Mac » > Run workflow, avec son tag. Sur Mac : les boutons ronds
+à gauche (le jeu décale sa barre, `kafapp-mac`), un vrai menu (Cmd+Q, Cmd+C…), la pastille des messages sur l'icône du
+Dock. Elle n'est pas signée par Apple (signature ad hoc) : à la première ouverture, Réglages système > Confidentialité et
+sécurité > « Ouvrir quand même » ; et elle ne se remplace pas toute seule : elle lit la version de la dernière Release et
+propose de télécharger la nouvelle.
+
 Pour tester un Electron brut à côté de l'appli installée, ne pas lui laisser l'AppUserModelId `fr.immigreprod.kafmonde` :
 Windows regrouperait sa fenêtre avec l'appli dans la barre des tâches, avec le logo d'Electron.
 
