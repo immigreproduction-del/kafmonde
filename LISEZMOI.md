@@ -48,6 +48,9 @@ Depuis la 1.4.0 :
 - les images et les sons du site restent plus longtemps dans le cache (une semaine pour un fichier `?v=…`, puis vérifiés
   en fond), avec 1 Go de place : le jeu y télécharge une fois, en fond, les décors de toutes les cartes (`appli.js`).
 
+Depuis la 1.4.1 : la fenêtre du perso couvre tout l'écran sans la barre des tâches (transparente, la souris la traverse
+sauf sur lui) : on peut l'attraper, le lancer partout, il rebondit sur les bords. Double clic : retour au jeu.
+
 Pour tester un Electron brut à côté de l'appli installée, ne pas lui laisser l'AppUserModelId `fr.immigreprod.kafmonde` :
 Windows regrouperait sa fenêtre avec l'appli dans la barre des tâches, avec le logo d'Electron.
 

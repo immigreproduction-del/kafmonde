@@ -195,10 +195,10 @@ ipcMain.on("kafmonde:window", (event, action) => {
 });
 
 // ---------------------------------------------------------------- le perso sur le bureau
-// Appli réduite : le perso du joueur se promène sur la barre des tâches (monde/bureau.html, servie par le site, comme le
-// jeu), dans une fenêtre transparente toujours devant, posée juste au-dessus de la barre. La souris la traverse, sauf
-// sur le perso : un clic ramène le jeu, un clic droit le range jusqu'à la prochaine fois. Réglage : reglages.json, pet.
-const PET_HEIGHT = 240;
+// Appli réduite : le perso du joueur vit sur le bureau (monde/bureau.html, servie par le site, comme le jeu) : il marche
+// sur la barre des tâches, on l'attrape, on le lance. Sa fenêtre est transparente, toujours devant, et couvre l'écran
+// sans la barre des tâches (pour qu'on puisse le lancer partout). La souris la traverse, sauf sur le perso : un double
+// clic ramène le jeu, un clic droit le range jusqu'à la prochaine fois. Réglage : reglages.json, pet.
 // Cloudflare Pages sert /monde/bureau.html sous /monde/bureau (sans .html).
 const PET_PAGE = /^\/monde\/bureau(\.html)?$/;
 let pet = null;
@@ -210,7 +210,7 @@ const fromPet = (event) => {
 };
 function petBounds() {
   const area = screen.getDisplayMatching(win.getNormalBounds()).workArea;
-  return { x: area.x, y: area.y + area.height - PET_HEIGHT, width: area.width, height: PET_HEIGHT };
+  return { x: area.x, y: area.y, width: area.width, height: area.height };
 }
 async function showPet() {
   if (!win || !petOn() || !inGame(parse(win.webContents.getURL()))) return;
