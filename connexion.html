@@ -27,6 +27,8 @@
       [hidden] { display: none !important; }
       /* La barre de titre de l'appli (sans cadre) : on y attrape la fenêtre, Windows y garde ses trois boutons. */
       .titlebar { position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; color: #b9aed0; font: 700 13px system-ui, "Segoe UI", sans-serif; letter-spacing: .08em; -webkit-app-region: drag; user-select: none; }
+      /* Sur Mac, les trois boutons ronds sont à gauche : le nom passe après eux. */
+      html.mac .titlebar { padding-left: 88px; }
       .titlebar i { width: 8px; height: 8px; border-radius: 50%; background: #ffd32e; box-shadow: 0 0 10px #ffd32e; }
       @keyframes float { 50% { transform: translateY(-8px); } }
       @media (prefers-reduced-motion: reduce) { img { animation: none; } }
@@ -52,6 +54,7 @@
       <small id="hint">Mot de passe oublié ? Demande à Luigi de t'en donner un nouveau.</small>
     </main>
     <script>
+      if (/Macintosh|Mac OS X/.test(navigator.userAgent)) document.documentElement.classList.add("mac");
       const $ = (id) => document.getElementById(id);
       let mode = "login";
       try { $("pseudo").value = localStorage.getItem("pseudo") || ""; } catch {}
