@@ -303,6 +303,32 @@ ipcMain.on("kafmonde:pet-box", (event, box) => {
   const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   petBox = { x: n(box.x), y: n(box.y), w: n(box.w), h: n(box.h), held: Boolean(box.held) };
 });
+// Le relais entre le jeu et le perso : le jeu lui raconte ce qui se passe (un ami arrive, une lettre, ce qu'il y a dans
+// le sac…), le perso demande des choses au jeu (le sac, manger). Des messages courts { type, data }, qui ne changent pas
+// l'appli : de nouvelles idées passent par le site.
+function petMessage(raw) {
+  const type = String(raw?.type || "").slice(0, 24);
+  if (!/^[a-z-]+$/.test(type)) return null;
+  let data = {};
+  try {
+    const text = JSON.stringify(raw?.data ?? {});
+    if (text.length > 8000) return null;
+    data = JSON.parse(text);
+  } catch { return null; }
+  return { type, data };
+}
+ipcMain.on("kafmonde:pet-event", (event, raw) => {
+  const message = petMessage(raw);
+  if (!message || !fromGame(event) || fromPet(event) || !pet || pet.isDestroyed()) return;
+  pet.webContents.send("kafmonde:pet-event", message);
+});
+ipcMain.on("kafmonde:pet-ask", (event, raw) => {
+  const message = petMessage(raw);
+  if (!message || !fromPet(event) || !win) return;
+  // Ce qui se répond dans le jeu ouvert (les amis, répondre à une lettre) ramène d'abord le jeu.
+  if (message.data?.open) backToGame();
+  win.webContents.send("kafmonde:pet-ask", message);
+});
 // Le réglage, depuis le jeu : on (true/false) pour le changer ; renvoie l'état.
 ipcMain.handle("kafmonde:pet-setting", (event, on) => {
   if (!fromGame(event)) return null;

@@ -63,6 +63,13 @@ Dock. Elle n'est pas signée par Apple (signature ad hoc) : à la première ouve
 sécurité > « Ouvrir quand même » ; et elle ne se remplace pas toute seule : elle lit la version de la dernière Release et
 propose de télécharger la nouvelle.
 
+Depuis la 1.6.0 : un relais générique entre le jeu et le perso du bureau (`kafmonde:pet-event` du jeu vers le perso,
+`kafmonde:pet-ask` du perso vers le jeu ; `data.open` ramène d'abord le jeu). Le perso v3 (ami qui arrive, lettres,
+nuit, nourriture) vit sur le site ; de nouvelles idées n'ont plus besoin d'un nouvel exe.
+
+Publier sans lien mort pour Mac : `gh release create vX.Y.Z … --draft` (après avoir poussé le tag), lancer
+`gh workflow run mac.yml -f tag=vX.Y.Z`, attendre que Kafmonde-Mac.dmg soit déposé, puis `gh release edit vX.Y.Z --draft=false`.
+
 Pour tester un Electron brut à côté de l'appli installée, ne pas lui laisser l'AppUserModelId `fr.immigreprod.kafmonde` :
 Windows regrouperait sa fenêtre avec l'appli dans la barre des tâches, avec le logo d'Electron.
 

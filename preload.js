@@ -27,6 +27,9 @@ if (/^https?:$/.test(location.protocol) && /^\/monde\/bureau(\.html)?$/.test(loc
     box: (x, y, w, h, held) => ipcRenderer.send("kafmonde:pet-box", { x, y, w, h, held: Boolean(held) }),
     open: () => ipcRenderer.send("kafmonde:pet", "open"),
     hide: () => ipcRenderer.send("kafmonde:pet", "hide"),
+    // Ce que le jeu lui raconte ({ type, data }) ; ce qu'il demande au jeu (data.open : ramène le jeu d'abord).
+    onEvent: (callback) => ipcRenderer.on("kafmonde:pet-event", (_event, message) => callback(message?.type, message?.data || {})),
+    ask: (type, data = {}) => ipcRenderer.send("kafmonde:pet-ask", { type: String(type), data }),
   });
 } else if (location.protocol === "file:") {
   contextBridge.exposeInMainWorld("kafmonde", {
@@ -45,5 +48,8 @@ if (/^https?:$/.test(location.protocol) && /^\/monde\/bureau(\.html)?$/.test(loc
     relaunch: () => ipcRenderer.send("kafmonde:relaunch"),
     // Le perso sur le bureau quand l'appli est réduite : on (true/false) pour changer ; renvoie l'état.
     pet: (on) => ipcRenderer.invoke("kafmonde:pet-setting", typeof on === "boolean" ? on : null),
+    // Raconter au perso du bureau ce qui se passe, et répondre à ce qu'il demande.
+    petEvent: (type, data = {}) => ipcRenderer.send("kafmonde:pet-event", { type: String(type), data }),
+    onPetAsk: (callback) => ipcRenderer.on("kafmonde:pet-ask", (_event, message) => callback(message?.type, message?.data || {})),
   });
 }
