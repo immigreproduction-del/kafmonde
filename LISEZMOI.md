@@ -50,6 +50,9 @@ Depuis la 1.4.0 :
 
 Depuis la 1.4.1 : la fenêtre du perso couvre tout l'écran sans la barre des tâches (transparente, la souris la traverse
 sauf sur lui) : on peut l'attraper, le lancer partout, il rebondit sur les bords. Double clic : retour au jeu.
+Depuis la 1.4.2 : l'appli suit elle-même le curseur (`screen.getCursorScreenPoint`, 30 fois par seconde) et ne prend
+la souris que sur le perso (sa place lui est dite par la page, `kafmonde:pet-box`) ; `setIgnoreMouseEvents` avec
+`forward` ne transmettait pas les mouvements sur tous les PC (on ne pouvait pas l'attraper).
 
 Pour tester un Electron brut à côté de l'appli installée, ne pas lui laisser l'AppUserModelId `fr.immigreprod.kafmonde` :
 Windows regrouperait sa fenêtre avec l'appli dans la barre des tâches, avec le logo d'Electron.

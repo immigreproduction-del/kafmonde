@@ -203,6 +203,30 @@ ipcMain.on("kafmonde:window", (event, action) => {
 const PET_PAGE = /^\/monde\/bureau(\.html)?$/;
 let pet = null;
 let petCount = 0;
+// Où est le perso dans sa fenêtre ({ x, y, w, h, held }, dit par la page) ; la souris est-elle prise ?
+// L'appli suit elle-même le curseur (30 fois par seconde) : sur le perso, la fenêtre prend la souris, ailleurs elle la
+// laisse passer. (Laisser Windows transmettre les mouvements à une fenêtre qui les ignore ne marche pas partout.)
+let petBox = null;
+let petCatch = false;
+let petTimer = 0;
+function petCursor() {
+  if (!pet || pet.isDestroyed() || !pet.isVisible()) return;
+  const point = screen.getCursorScreenPoint();
+  const bounds = pet.getBounds();
+  const x = point.x - bounds.x, y = point.y - bounds.y;
+  const box = petBox;
+  const inside = Boolean(box && (box.held || (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h)));
+  if (inside !== petCatch) {
+    petCatch = inside;
+    pet.setIgnoreMouseEvents(!inside);
+  }
+  pet.webContents.send("kafmonde:pet-mouse", { x, y, inside });
+}
+function followCursor(on) {
+  clearInterval(petTimer);
+  petTimer = on ? setInterval(petCursor, 33) : 0;
+  if (!on) petCatch = false;
+}
 const petOn = () => loadSettings().pet !== false;
 const fromPet = (event) => {
   const url = parse(event.senderFrame?.url);
@@ -223,6 +247,7 @@ async function showPet() {
     pet.setBounds(bounds);
     pet.webContents.send("kafmonde:pet-show", { look, count: petCount });
     pet.showInactive();
+    followCursor(true);
     return;
   }
   pet = new BrowserWindow({
@@ -232,23 +257,24 @@ async function showPet() {
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   pet.setAlwaysOnTop(true, "floating");
-  pet.setIgnoreMouseEvents(true, { forward: true });
+  pet.setIgnoreMouseEvents(true);
   const wc = pet.webContents;
   wc.on("will-navigate", (event) => event.preventDefault());
   wc.setWindowOpenHandler(() => ({ action: "deny" }));
   wc.on("context-menu", (event) => event.preventDefault());
   // Le site injoignable : pas de perso, rien d'autre.
   wc.on("did-fail-load", (event, code, description, url, mainFrame) => { if (mainFrame) hidePet(); });
-  pet.once("ready-to-show", () => { if (pet && win?.isMinimized()) pet.showInactive(); });
-  pet.on("closed", () => { pet = null; });
+  pet.once("ready-to-show", () => { if (pet && win?.isMinimized()) { pet.showInactive(); followCursor(true); } });
+  pet.on("closed", () => { pet = null; petBox = null; followCursor(false); });
   const url = new URL("/monde/bureau.html", ORIGIN);
   url.searchParams.set("look", JSON.stringify(look || {}));
   url.searchParams.set("n", String(petCount));
   wc.loadURL(url.href);
 }
 function hidePet() {
+  followCursor(false);
   if (pet && !pet.isDestroyed()) {
-    pet.setIgnoreMouseEvents(true, { forward: true });
+    pet.setIgnoreMouseEvents(true);
     pet.hide();
   }
 }
@@ -261,10 +287,13 @@ function backToGame() {
 }
 ipcMain.on("kafmonde:pet", (event, action) => {
   if (!fromPet(event) || !pet || pet.isDestroyed()) return;
-  if (action === "over") pet.setIgnoreMouseEvents(false);
-  else if (action === "out") pet.setIgnoreMouseEvents(true, { forward: true });
-  else if (action === "open") backToGame();
+  if (action === "open") backToGame();
   else if (action === "hide") hidePet();
+});
+ipcMain.on("kafmonde:pet-box", (event, box) => {
+  if (!fromPet(event) || !box || typeof box !== "object") return;
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  petBox = { x: n(box.x), y: n(box.y), w: n(box.w), h: n(box.h), held: Boolean(box.held) };
 });
 // Le réglage, depuis le jeu : on (true/false) pour le changer ; renvoie l'état.
 ipcMain.handle("kafmonde:pet-setting", (event, on) => {

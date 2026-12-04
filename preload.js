@@ -20,7 +20,11 @@ if (/^https?:$/.test(location.protocol) && /^\/monde\/bureau(\.html)?$/.test(loc
   contextBridge.exposeInMainWorld("kafmondePet", {
     onShow: (callback) => ipcRenderer.on("kafmonde:pet-show", (_event, data) => callback(data)),
     onCount: (callback) => ipcRenderer.on("kafmonde:pet-count", (_event, count) => callback(count)),
-    hover: (on) => ipcRenderer.send("kafmonde:pet", on ? "over" : "out"),
+    hover: () => {},
+    // Le curseur, suivi par l'appli : { x, y, inside } dans la fenêtre ; et la place du perso, pour qu'elle sache
+    // quand prendre la souris.
+    onMouse: (callback) => ipcRenderer.on("kafmonde:pet-mouse", (_event, point) => callback(point)),
+    box: (x, y, w, h, held) => ipcRenderer.send("kafmonde:pet-box", { x, y, w, h, held: Boolean(held) }),
     open: () => ipcRenderer.send("kafmonde:pet", "open"),
     hide: () => ipcRenderer.send("kafmonde:pet", "hide"),
   });
