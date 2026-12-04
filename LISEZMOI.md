@@ -55,8 +55,9 @@ la souris que sur le perso (sa place lui est dite par la page, `kafmonde:pet-box
 `forward` ne transmettait pas les mouvements sur tous les PC (on ne pouvait pas l'attraper).
 
 Depuis la 1.5.0 : une version **Mac** (`Kafmonde-Mac.dmg`, Intel et Apple Silicon), fabriquée par GitHub Actions
-(`.github/workflows/mac.yml`) sur un Mac de GitHub dès qu'une Release est publiée, et déposée dans la même Release.
-Pour une Release déjà publiée : onglet Actions > « Appli Mac » > Run workflow, avec son tag. Sur Mac : les boutons ronds
+(`.github/workflows/mac.yml`) sur un Mac de GitHub et déposée dans la même Release. Une Release créée avec `gh` ne le
+déclenche pas toute seule : après `gh release create vX.Y.Z …`, lancer
+`gh workflow run mac.yml --repo immigreproduction-del/kafmonde -f tag=vX.Y.Z` (ou onglet Actions > « Appli Mac » > Run workflow). Sur Mac : les boutons ronds
 à gauche (le jeu décale sa barre, `kafapp-mac`), un vrai menu (Cmd+Q, Cmd+C…), la pastille des messages sur l'icône du
 Dock. Elle n'est pas signée par Apple (signature ad hoc) : à la première ouverture, Réglages système > Confidentialité et
 sécurité > « Ouvrir quand même » ; et elle ne se remplace pas toute seule : elle lit la version de la dernière Release et
