@@ -13,6 +13,14 @@ Ce que fait l'appli :
 - copier-coller au clic droit dans le tchat ;
 - l'appli se met à jour toute seule quand une nouvelle version est publiée (voir plus bas).
 
+## Version 1.7.0
+
+Avec plusieurs moniteurs, le bouton « Écran suivant » des réglages de fluidité permet de passer d’un écran à l’autre en mode fenêtré. Les dimensions sont indiquées en points logiques. La fréquence affichée suit le déplacement de la fenêtre.
+
+Au démarrage, au réveil ou après le débranchement d’un écran, le lanceur replace le jeu dans la zone disponible en conservant le format 16/9 et le minimum de 960 × 540. Le personnage du bureau suit le nouvel écran. Le jeu reste compatible avec les versions précédentes du lanceur.
+
+Les contrôles de placement se lancent avec `node --test placement.test.cjs`.
+
 Depuis la 1.1.0 :
 
 - une fenêtre sans cadre : la barre du jeu sert de barre de titre (on la glisse pour déplacer la fenêtre), les boutons Windows restent à droite ;

@@ -2,7 +2,8 @@
 // Le jeu reste en ligne : ses mises à jour arrivent sans réinstaller (bouton ⟳ du jeu, ou F5).
 // Seule cette fenêtre (ce dossier) a besoin d'un nouvel installeur ; elle se met à jour toute seule
 // depuis les Releases GitHub (immigreproduction-del/kafmonde, voir LISEZMOI.md).
-const { app, BrowserWindow, Menu, Notification, dialog, ipcMain, nativeImage, net, screen, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, Notification, dialog, ipcMain, nativeImage, net, screen, session, shell, powerMonitor } = require("electron");
+const placement = require("./placement");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -98,10 +99,31 @@ function saveState() {
   const state = { bounds: win.getNormalBounds(), maximized: win.isMaximized(), fullscreen: win.isFullScreen(), zoom: win.webContents.getZoomLevel() };
   try { fs.writeFileSync(STATE(), JSON.stringify(state)); } catch {}
 }
-// Une place gardée sur un écran débranché depuis : on repart au milieu de l'écran principal.
-function onScreen(bounds) {
-  return Boolean(bounds) && screen.getAllDisplays().some(({ workArea: a }) =>
-    bounds.x < a.x + a.width - 80 && bounds.x + bounds.width > a.x + 80 && bounds.y >= a.y - 20 && bounds.y < a.y + a.height - 80);
+const restoreBounds = bounds => placement.restore(bounds, screen.getAllDisplays(), screen.getPrimaryDisplay());
+let displayTimer, wakeCount = 0;
+function refreshDisplays() {
+  clearTimeout(displayTimer);
+  displayTimer = setTimeout(() => {
+    if (!win || win.isDestroyed()) return;
+    if (!win.isMaximized() && !win.isFullScreen() && !win.isMinimized()) {
+      const bounds = win.getBounds(), next = restoreBounds(bounds);
+      if (Object.keys(next).some(key => Math.abs(next[key] - bounds[key]) > 1)) win.setBounds(next);
+    }
+    if (pet && !pet.isDestroyed() && win.isMinimized()) pet.setBounds(petBounds());
+    pushState();
+  }, 250);
+}
+function nextDisplay() {
+  if (!win || win.isDestroyed() || win.isFullScreen() || win.isMaximized() || win.isMinimized()) return;
+  const bounds = win.getBounds();
+  const display = placement.target(screen.getAllDisplays(), screen.getDisplayMatching(bounds).id);
+  if (!display) return;
+  const area = display.workArea;
+  const fit = placement.place(bounds, area);
+  fit.x = area.x + Math.max(0, Math.round((area.width - fit.width) / 2));
+  fit.y = area.y + Math.max(0, Math.round((area.height - fit.height) / 2));
+  win.setBounds(fit);
+  pushState();
 }
 
 // ---------------------------------------------------------------- connexion au kompte
@@ -148,7 +170,12 @@ const fromGame = (event) => inGame(parse(event.senderFrame?.url));
 function windowState() {
   if (!win || win.isDestroyed()) return null;
   const display = screen.getDisplayMatching(win.getBounds());
-  return { fullscreen: win.isFullScreen(), maximized: win.isMaximized(), focused: win.isFocused(), bar: BAR_HEIGHT, displayHz: Math.round(display?.displayFrequency || 60), unlocked };
+  const next = placement.target(screen.getAllDisplays(), display.id);
+  return {
+    fullscreen: win.isFullScreen(), maximized: win.isMaximized(), focused: win.isFocused(), bar: BAR_HEIGHT,
+    displayHz: Math.round(display.displayFrequency || 60), scaleFactor: display.scaleFactor, unlocked, wakeCount,
+    nextDisplay: next ? { width: next.size.width, height: next.size.height, hz: Math.round(next.displayFrequency || 60) } : null,
+  };
 }
 // Windows annonce parfois la sortie du plein écran avant de l'avoir faite : on relit l'état un peu après.
 let stateTimer = 0;
@@ -197,6 +224,7 @@ ipcMain.on("kafmonde:relaunch", (event) => {
 ipcMain.on("kafmonde:window", (event, action) => {
   if (!(fromGame(event) || isAppPage(parse(event.senderFrame?.url))) || !win) return;
   if (action === "fullscreen") win.setFullScreen(!win.isFullScreen());
+  else if (action === "next-display" && fromGame(event)) nextDisplay();
   else if (action === "minimize") win.minimize();
   else if (action === "maximize") (win.isMaximized() ? win.unmaximize() : win.maximize());
   else if (action === "devtools") win.webContents.toggleDevTools();
@@ -363,10 +391,9 @@ const MIN_W = 960;
 function createWindow() {
   const saved = loadState();
   // Les cartes sont en 16:9 : la fenêtre aussi, pour que la carte entière la remplisse sans être rognée ni aplatie.
-  const place = onScreen(saved.bounds) ? saved.bounds : {};
-  const width = Math.max(MIN_W, place.width || 1280);
+  const place = restoreBounds(saved.bounds);
   win = new BrowserWindow({
-    ...place, width, height: Math.round(width * 9 / 16),
+    ...place,
     minWidth: MIN_W, minHeight: Math.round(MIN_W * 9 / 16), show: false, title: "Kafmonde", backgroundColor: BACKGROUND,
     icon: ICON, autoHideMenuBar: true,
     ...(MAC ? { titleBarStyle: "hidden", trafficLightPosition: { x: 16, y: 17 } } : { titleBarStyle: "hidden", titleBarOverlay: BAR }),
@@ -415,6 +442,8 @@ function createWindow() {
   // Réduite : son perso sort sur la barre des tâches ; revenue, il rentre.
   win.on("minimize", () => { showPet().catch(() => {}); });
   win.on("restore", hidePet);
+  win.on("restore", refreshDisplays);
+  win.on("move", pushState);
   wc.on("zoom-changed", later);
   win.on("close", saveState);
   win.on("closed", () => {
@@ -510,6 +539,8 @@ else {
     session.defaultSession.webRequest.onHeadersReceived({ urls: ["*://*/*"] }, keepMedia);
     // L'icône du Dock suit celle de la saison (bonnet de Noël en décembre).
     if (MAC) app.dock?.setIcon(ICON);
+    for (const event of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(event, refreshDisplays);
+    powerMonitor.on("resume", () => { wakeCount++; refreshDisplays(); });
     createWindow();
     updates();
   });
