@@ -69,7 +69,7 @@ jobs:
           app="$mount/Kafmonde.app"
           binary="$app/Contents/MacOS/Kafmonde"
           codesign --verify --deep --strict --verbose=2 "$app"
-          lipo -verify_arch x86_64 arm64 "$binary"
+          lipo "$binary" -verify_arch x86_64 arm64
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
           node .github/mac-smoke.cjs "$binary" "$version"
 
