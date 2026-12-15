@@ -19,50 +19,62 @@ permissions:
 jobs:
   mac:
     runs-on: macos-latest
+    timeout-minutes: 18
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
+      - name: Vérifier si le DMG est déjà publié
+        id: assets
+        run: |
+          names=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          if grep -Fxq 'Kafmonde-Mac.dmg' <<< "$names"; then
+            echo 'build=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - uses: actions/checkout@v4
+        if: steps.assets.outputs.build == 'true'
         with:
           ref: ${{ env.TAG }}
 
       - uses: actions/setup-node@v4
+        if: steps.assets.outputs.build == 'true'
         with:
           node-version: 22
           cache: npm
 
       - run: npm ci
+        if: steps.assets.outputs.build == 'true'
+
+      - run: node --test placement.test.cjs
+        if: steps.assets.outputs.build == 'true'
 
       - name: Fabriquer l'appli (Intel et Apple Silicon)
+        if: steps.assets.outputs.build == 'true'
         run: npx electron-builder --mac --universal --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
-      - name: Vérifier la signature
+      - name: Vérifier et démarrer l’appli du DMG
+        if: steps.assets.outputs.build == 'true'
         run: |
-          ls -la dist
-          codesign --verify --deep --verbose=2 dist/mac-universal/Kafmonde.app
-          lipo -archs dist/mac-universal/Kafmonde.app/Contents/MacOS/Kafmonde
-
-      - name: Lancer l'appli et prendre une capture
-        continue-on-error: true
-        run: |
-          dist/mac-universal/Kafmonde.app/Contents/MacOS/Kafmonde > app.log 2>&1 &
-          sleep 25
-          screencapture -x capture-mac.png || true
-          pkill -f "Kafmonde.app" || true
-          tail -20 app.log || true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: capture-mac
-          path: |
-            capture-mac.png
-            app.log
-          if-no-files-found: ignore
+          version="${TAG#v}"
+          mount=$(mktemp -d)
+          hdiutil verify dist/Kafmonde-Mac.dmg
+          hdiutil attach dist/Kafmonde-Mac.dmg -mountpoint "$mount" -nobrowse -readonly
+          trap 'hdiutil detach "$mount" -force' EXIT
+          app="$mount/Kafmonde.app"
+          binary="$app/Contents/MacOS/Kafmonde"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo -verify_arch x86_64 arm64 "$binary"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
+          node .github/mac-smoke.cjs "$binary" "$version"
 
       - name: Déposer l'appli dans la Release
-        run: gh release upload "$TAG" dist/Kafmonde-Mac.dmg --clobber --repo "$GITHUB_REPOSITORY"
+        if: steps.assets.outputs.build == 'true'
+        run: gh release upload "$TAG" dist/Kafmonde-Mac.dmg --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

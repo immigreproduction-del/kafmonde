@@ -76,7 +76,9 @@ Depuis la 1.6.0 : un relais générique entre le jeu et le perso du bureau (`kaf
 nuit, nourriture) vit sur le site ; de nouvelles idées n'ont plus besoin d'un nouvel exe.
 
 Publier sans lien mort pour Mac : `gh release create vX.Y.Z … --draft` (après avoir poussé le tag), lancer
-`gh workflow run mac.yml -f tag=vX.Y.Z`, attendre que Kafmonde-Mac.dmg soit déposé, puis `gh release edit vX.Y.Z --draft=false`.
+`gh workflow run mac.yml -f tag=vX.Y.Z` et attendre la fin du contrôle Mac. Ce contrôle monte le DMG,
+vérifie la signature, les deux architectures et la version, puis démarre l’appli et interroge sa fenêtre depuis
+une page de test locale. Une fois le DMG déposé, publier avec `gh release edit vX.Y.Z --draft=false`.
 
 Pour tester un Electron brut à côté de l'appli installée, ne pas lui laisser l'AppUserModelId `fr.immigreprod.kafmonde` :
 Windows regrouperait sa fenêtre avec l'appli dans la barre des tâches, avec le logo d'Electron.
