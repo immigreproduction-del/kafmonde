@@ -58,6 +58,14 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
+      - name: Récupérer le test défini par le workflow
+        if: steps.assets.outputs.build == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-validation
+          persist-credentials: false
+
       - name: Vérifier et démarrer l’appli du DMG
         if: steps.assets.outputs.build == 'true'
         run: |
@@ -71,7 +79,7 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           lipo "$binary" -verify_arch x86_64 arm64
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
-          node .github/mac-smoke.cjs "$binary" "$version"
+          node release-validation/.github/mac-smoke.cjs "$binary" "$version"
 
       - name: Déposer l'appli dans la Release
         if: steps.assets.outputs.build == 'true'

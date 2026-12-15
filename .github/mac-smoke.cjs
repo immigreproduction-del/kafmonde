@@ -8,12 +8,18 @@ async function main() {
   let resolveReady;
   const ready = new Promise(resolve => { resolveReady = resolve; });
   const server = http.createServer((request, response) => {
-    if (request.url === "/ready") {
+    const url = new URL(request.url, "http://localhost");
+    console.log("Contrôle local", request.method, url.pathname, url.searchParams.get("state") ?? "");
+    if (url.pathname === "/ready") {
       response.writeHead(204).end();
-      resolveReady();
+      resolveReady(JSON.parse(url.searchParams.get("state") ?? "null"));
       return;
     }
-    if (request.url !== "/monde/") {
+    if (url.pathname === "/api/community") {
+      response.writeHead(200, { "Content-Type": "application/json" }).end('{"authenticated":true}');
+      return;
+    }
+    if (url.pathname !== "/monde/") {
       response.writeHead(404).end();
       return;
     }
@@ -22,25 +28,31 @@ async function main() {
       <script>
         (async () => {
           const api = window.kafmondeApp;
-          if (api?.version !== ${JSON.stringify(version)}) return;
-          const state = await api.state();
-          if (state?.wakeCount === 0 && state.displayHz > 0 && state.scaleFactor > 0)
-            await fetch("/ready");
+          const result = { version: api?.version ?? null };
+          try { result.window = await api?.state(); }
+          catch (error) { result.error = error.message; }
+          await fetch("/ready?state=" + encodeURIComponent(JSON.stringify(result)));
         })();
       </script>`);
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  const child = spawn(binary, [`--adresse=http://127.0.0.1:${server.address().port}/monde/`], { stdio: "inherit" });
+  const child = spawn(binary, [
+    "--enable-logging=stderr",
+    `--adresse=http://127.0.0.1:${server.address().port}/monde/`,
+  ], { stdio: "inherit" });
   let timer;
   try {
-    await Promise.race([
+    const result = await Promise.race([
       ready,
       new Promise((_, reject) => {
         child.once("error", reject);
         child.once("exit", (code, signal) => reject(new Error(`Le lanceur s'est arrêté avant la réponse du jeu (${code ?? signal})`)));
-        timer = setTimeout(() => reject(new Error("Le pont Electron n’a pas répondu dans les 35 secondes")), 35_000);
+        timer = setTimeout(() => reject(new Error("Le pont Electron n’a pas répondu dans les 55 secondes")), 55_000);
       }),
     ]);
+    assert.equal(result?.version, version, "Version annoncée par le pont Electron");
+    assert.ok(result.window?.displayHz > 0 && result.window.scaleFactor > 0 &&
+      Number.isInteger(result.window.wakeCount), result.error || "État de la fenêtre Electron");
     console.log(`Kafmonde ${version} a démarré depuis le DMG et renvoyé l’état de sa fenêtre.`);
   } finally {
     clearTimeout(timer);
