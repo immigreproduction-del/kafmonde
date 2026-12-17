@@ -21,6 +21,8 @@ if (/^https?:$/.test(location.protocol) && /^\/monde\/bureau(\.html)?$/.test(loc
     onShow: (callback) => ipcRenderer.on("kafmonde:pet-show", (_event, data) => callback(data)),
     onCount: (callback) => ipcRenderer.on("kafmonde:pet-count", (_event, count) => callback(count)),
     hover: () => {},
+    type: on => ipcRenderer.invoke("kafmonde:type", !!on),
+    edge: () => ipcRenderer.invoke("kafmonde:edge"),
     // Le curseur, suivi par l'appli : { x, y, inside } dans la fenêtre ; et la place du perso, pour qu'elle sache
     // quand prendre la souris.
     onMouse: (callback) => ipcRenderer.on("kafmonde:pet-mouse", (_event, point) => callback(point)),
@@ -40,6 +42,9 @@ if (/^https?:$/.test(location.protocol) && /^\/monde\/bureau(\.html)?$/.test(loc
 } else if (/^https?:$/.test(location.protocol) && location.pathname.startsWith("/monde")) {
   contextBridge.exposeInMainWorld("kafmondeApp", {
     ...windowApi,
+    mini: on => ipcRenderer.invoke("kafmonde:mini", !!on),
+    desktop: (action, value) => ipcRenderer.invoke("kafmonde:desktop", action, value),
+    profile: data => ipcRenderer.send("kafmonde:profile", data),
     memory: () => ipcRenderer.invoke("kafmonde:memory"),
     notify: (title, body, tag = "") => ipcRenderer.send("kafmonde:notify", { title: String(title), body: String(body), tag: String(tag) }),
     badge: (count, image = "") => ipcRenderer.send("kafmonde:badge", { count: Number(count) || 0, image: String(image) }),

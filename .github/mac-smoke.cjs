@@ -29,7 +29,14 @@ async function main() {
         (async () => {
           const api = window.kafmondeApp;
           const result = { version: api?.version ?? null };
-          try { result.window = await api?.state(); }
+          try {
+            result.window = await api?.state();
+            if (api?.mini) {
+              result.memory = await api.memory();
+              result.compact = await api.mini(true);
+              result.restored = await api.mini(false);
+            }
+          }
           catch (error) { result.error = error.message; }
           await fetch("/ready?state=" + encodeURIComponent(JSON.stringify(result)));
         })();
@@ -53,6 +60,11 @@ async function main() {
     assert.equal(result?.version, version, "Version annoncée par le pont Electron");
     assert.ok(result.window?.displayHz > 0 && result.window.scaleFactor > 0 &&
       Number.isInteger(result.window.wakeCount), result.error || "État de la fenêtre Electron");
+    if (Number(version.split(".")[0]) >= 2) {
+      assert.equal(result.compact?.mini, true, result.error);
+      assert.equal(result.restored?.mini, false);
+      assert.ok(result.memory > 0);
+    }
     console.log(`Kafmonde ${version} a démarré depuis le DMG et renvoyé l’état de sa fenêtre.`);
   } finally {
     clearTimeout(timer);

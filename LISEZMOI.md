@@ -13,6 +13,14 @@ Ce que fait l'appli :
 - copier-coller au clic droit dans le tchat ;
 - l'appli se met à jour toute seule quand une nouvelle version est publiée (voir plus bas).
 
+## Version 2.0.0
+
+Dans Réglages, ouvrir Mini-Kafmonde ou utiliser Ctrl+Maj+M (⌘⇧M sur Mac). La poignée déplace la petite fenêtre. Un double-clic dans la carte revient au jeu. L’opacité et la taille de la miniature sont mémorisées. L’icône dans la zone de notification ou la barre des menus donne accès au personnage, aux amis, aux messages et au mode Ne pas déranger. L’ouverture sur le bureau au démarrage est facultative et réservée à l’application installée.
+
+Déposer doucement le personnage près du bord supérieur de la fenêtre active pour l’y asseoir. L’utilitaire de placement ne renvoie que trois coordonnées. Il se compile avec le Framework .NET de Windows ou les outils Xcode sur macOS avant la création du paquet. Pour les essais en développement, lancer `node build-edge.cjs` une fois. Le parapluie suit les averses d’Armadillo. Cliquer sur la lettre puis sur Répondre pour écrire directement depuis le bureau. Les cadeaux restent à confirmer dans le jeu.
+
+Le menu Application et dépannage vérifie les mises à jour, propose un export JSON sans messages ni identifiants et peut vider le cache HTTP après confirmation. La fenêtre reprend après un plantage du rendu. Au troisième arrêt en une minute, elle propose le dépannage.
+
 ## Version 1.8.0
 
 L’ouverture utilise les réponses IPv4 encore valables du lancement précédent. Le premier lancement utilise la résolution système. Le cache des cartes utilise la liste produite par `node scripts/monde-medias.mjs` dans le dépôt du site. Régénérer cette liste quand les médias changent.

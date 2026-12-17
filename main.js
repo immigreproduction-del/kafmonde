@@ -25,7 +25,11 @@ const UPDATE_EVERY = 6 * 3600 * 1000;
 const CHRISTMAS = (() => { const now = new Date(); return now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 6); })();
 const ICON = path.join(__dirname, "build", CHRISTMAS ? "icon-noel.png" : "icon.png");
 
-let win = null;
+let win = null, desktop, quitting = false, autoPet = false, manualCheck;
+app.on("before-quit", () => { quitting = true; });
+function writeSettings(data) {
+  fs.writeFileSync(SETTINGS(), JSON.stringify({ ...loadSettings(), ...data }));
+}
 // Sur Mac : les trois boutons ronds à gauche, le menu de l'appli en haut de l'écran, la pastille sur l'icône du Dock.
 const MAC = process.platform === "darwin";
 const RELEASE = "https://github.com/immigreproduction-del/kafmonde/releases/latest/download/";
@@ -113,6 +117,10 @@ function loadState() {
   try { return JSON.parse(fs.readFileSync(STATE(), "utf8")) || {}; } catch { return {}; }
 }
 function saveState() {
+  if (desktop?.mini()) {
+    if (win && !win.isDestroyed()) writeSettings({ miniBounds: win.getNormalBounds() });
+    return;
+  }
   if (!win || win.isDestroyed()) return;
   const state = { bounds: win.getNormalBounds(), maximized: win.isMaximized(), fullscreen: win.isFullScreen(), zoom: win.webContents.getZoomLevel() };
   try { fs.writeFileSync(STATE(), JSON.stringify(state)); } catch {}
@@ -124,7 +132,8 @@ function refreshDisplays() {
   displayTimer = setTimeout(() => {
     if (!win || win.isDestroyed()) return;
     if (!win.isMaximized() && !win.isFullScreen() && !win.isMinimized()) {
-      const bounds = win.getBounds(), next = restoreBounds(bounds);
+      const bounds = win.getBounds(), next = desktop?.mini()
+        ? placement.place(bounds, screen.getDisplayMatching(bounds).workArea, 384) : restoreBounds(bounds);
       if (Object.keys(next).some(key => Math.abs(next[key] - bounds[key]) > 1)) win.setBounds(next);
     }
     if (pet && !pet.isDestroyed() && win.isMinimized()) pet.setBounds(petBounds());
@@ -137,7 +146,7 @@ function nextDisplay() {
   const display = placement.target(screen.getAllDisplays(), screen.getDisplayMatching(bounds).id);
   if (!display) return;
   const area = display.workArea;
-  const fit = placement.place(bounds, area);
+  const fit = placement.place(bounds, area, desktop?.mini() ? 384 : 960);
   fit.x = area.x + Math.max(0, Math.round((area.width - fit.width) / 2));
   fit.y = area.y + Math.max(0, Math.round((area.height - fit.height) / 2));
   win.setBounds(fit);
@@ -185,15 +194,14 @@ ipcMain.handle("kafmonde:compte", async (event, { action, username, password } =
 // Le jeu (et seulement lui) peut demander une notification Windows, une pastille sur l'icône de la barre des tâches,
 // faire clignoter la fenêtre, et passer en plein écran. Il reçoit l'état de la fenêtre pour caler son en-tête.
 const fromGame = event => win && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame && inGame(parse(event.senderFrame?.url));
-ipcMain.handle("kafmonde:memory", event => {
-  if (!fromGame(event)) return null;
-  return Math.round(app.getAppMetrics().reduce((n, m) => n + m.memory.workingSetSize, 0) / 1024);
-});
+const memory = () => Math.round(app.getAppMetrics().reduce((n, m) => n + m.memory.workingSetSize, 0) / 1024);
+ipcMain.handle("kafmonde:memory", event => fromGame(event) ? memory() : null);
 function windowState() {
   if (!win || win.isDestroyed()) return null;
   const display = screen.getDisplayMatching(win.getBounds());
   const next = placement.target(screen.getAllDisplays(), display.id);
   return {
+    ...desktop?.state(),
     fullscreen: win.isFullScreen(), maximized: win.isMaximized(), focused: win.isFocused(), bar: BAR_HEIGHT,
     onBattery: powerMonitor.isOnBatteryPower(), minimized: win.isMinimized(),
     displayHz: Math.round(display.displayFrequency || 60), scaleFactor: display.scaleFactor, unlocked, wakeCount,
@@ -246,6 +254,7 @@ ipcMain.on("kafmonde:relaunch", (event) => {
 });
 ipcMain.on("kafmonde:window", (event, action) => {
   if (!(fromGame(event) || isAppPage(parse(event.senderFrame?.url))) || !win) return;
+  if (desktop?.mini() && ["fullscreen", "maximize"].includes(action)) return desktop.toggle(false);
   if (action === "fullscreen") win.setFullScreen(!win.isFullScreen());
   else if (action === "next-display" && fromGame(event)) nextDisplay();
   else if (action === "minimize") win.minimize();
@@ -261,7 +270,7 @@ ipcMain.on("kafmonde:window", (event, action) => {
 // Cloudflare Pages sert /monde/bureau.html sous /monde/bureau (sans .html).
 const PET_PAGE = /^\/monde\/bureau(\.html)?$/;
 let pet = null;
-let petCount = 0;
+let petCount = 0, requestPet = false;
 // Où est le perso dans sa fenêtre ({ x, y, w, h, held }, dit par la page) ; la souris est-elle prise ?
 // L'appli suit elle-même le curseur (30 fois par seconde) : sur le perso, la fenêtre prend la souris, ailleurs elle la
 // laisse passer. (Laisser Windows transmettre les mouvements à une fenêtre qui les ignore ne marche pas partout.)
@@ -300,18 +309,19 @@ function followCursor(on) {
 const petOn = () => loadSettings().pet !== false;
 const fromPet = (event) => {
   const url = parse(event.senderFrame?.url);
-  return url?.origin === ORIGIN && PET_PAGE.test(url.pathname);
+  return pet && event.sender === pet.webContents && event.senderFrame === pet.webContents.mainFrame && url?.origin === ORIGIN && PET_PAGE.test(url.pathname);
 };
 function petBounds() {
   const area = screen.getDisplayMatching(win.getNormalBounds()).workArea;
   return { x: area.x, y: area.y, width: area.width, height: area.height };
 }
-async function showPet() {
-  if (!win || !petOn() || !inGame(parse(win.webContents.getURL()))) return;
+async function showPet(force = false) {
+  if (!win || (!petOn() && !force) || !inGame(parse(win.webContents.getURL()))) return;
   let look = null;
   try { look = JSON.parse(await win.webContents.executeJavaScript("JSON.stringify(window.WorldLook?.get?.() || null)")); } catch {}
   // Le temps de lire son apparence, il a pu revenir sur la fenêtre.
   if (!win || !win.isMinimized()) return;
+  desktop?.menu();
   clearTimeout(releasePet);
   const bounds = petBounds();
   if (pet && !pet.isDestroyed()) {
@@ -346,7 +356,9 @@ function hidePet() {
   followCursor(false);
   if (pet && !pet.isDestroyed()) {
     pet.setIgnoreMouseEvents(true);
+    pet.setFocusable(false);
     pet.hide();
+    desktop?.menu();
     clearTimeout(releasePet);
     releasePet = setTimeout(discardPet, 120000);
   }
@@ -367,6 +379,25 @@ ipcMain.on("kafmonde:pet-box", (event, box) => {
   if (!fromPet(event) || !box || typeof box !== "object") return;
   const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   petBox = { x: n(box.x), y: n(box.y), w: n(box.w), h: n(box.h), held: Boolean(box.held) };
+});
+ipcMain.handle("kafmonde:type", (event, on) => {
+  if (!fromPet(event) || !pet.isVisible()) return false;
+  pet.setFocusable(on === true);
+  if (on) pet.focus();
+  return true;
+});
+ipcMain.handle("kafmonde:edge", async event => {
+  if (!fromPet(event) || !pet.isVisible()) return null;
+  const helper = path.join(app.isPackaged ? process.resourcesPath : path.join(__dirname, "build"), "edge", MAC ? "edge" : "edge.exe");
+  const rect = await new Promise(resolve => {
+    require("node:child_process").execFile(helper, [String(process.pid)], { windowsHide: true, timeout: 1200, maxBuffer: 128 },
+      (err, output) => resolve(err ? [] : output.trim().split(" ").map(Number)));
+  });
+  if (rect.length !== 3 || !rect.every(Number.isFinite) || !pet || !pet.isVisible()) return null;
+  const area = pet.getBounds();
+  const point = (x, y) => MAC ? { x, y } : screen.screenToDipPoint({ x, y });
+  const a = point(rect[0], rect[1]), b = point(rect[2], rect[1]);
+  return { left: a.x - area.x, right: b.x - area.x, top: a.y - area.y };
 });
 // Le relais entre le jeu et le perso : le jeu lui raconte ce qui se passe (un ami arrive, une lettre, ce qu'il y a dans
 // le sac…), le perso demande des choses au jeu (le sac, manger). Des messages courts { type, data }, qui ne changent pas
@@ -409,6 +440,9 @@ function keys(event, input) {
   if (input.type !== "keyDown") return;
   const wc = win.webContents, ctrl = input.control || input.meta, key = input.key.length === 1 ? input.key.toLowerCase() : input.key;
   const act = (fn) => { event.preventDefault(); fn(); };
+  if (ctrl && input.shift && key === "m" && !input.isAutoRepeat && inGame(parse(wc.getURL()))) return act(() => desktop.toggle(!desktop.mini()));
+  if (desktop.mini() && key === "F11") return act(() => desktop.toggle(false));
+  if (desktop.mini() && ctrl && ["+", "=", "-", "0"].includes(key)) return event.preventDefault();
   if (key === "F5" || (ctrl && key === "r")) act(() => reload(input.shift || (ctrl && key === "F5")));
   else if (key === "F11") act(() => win.setFullScreen(!win.isFullScreen()));
   else if (ctrl && (key === "+" || key === "=")) act(() => wc.setZoomLevel(Math.min(3, wc.getZoomLevel() + 0.5)));
@@ -440,12 +474,31 @@ function createWindow() {
     },
   });
   win.setAspectRatio(16 / 9);
+  // Sous Windows, la création avec barre superposée peut rogner 1 ou 2 pixels.
+  // Réappliquer les dimensions en coordonnées écran évite cette perte à chaque lancement.
+  if (!MAC) win.setBounds(place);
   // Agrandie, elle garde la barre des tâches (le jeu prolonge les bords de la carte dans ce qui dépasse du 16:9).
   if (saved.maximized) win.maximize();
   if (saved.fullscreen) win.setFullScreen(true);
-  win.show();
+  autoPet = app.isPackaged && !flag && (process.argv.includes("--bureau") || (MAC && app.getLoginItemSettings().wasOpenedAtLogin));
+  if (!autoPet) win.show();
 
   const wc = win.webContents;
+  desktop = require("./desktop")(win, {
+    icon: ICON, valid: fromGame, back: backToGame, write: writeSettings, settings: loadSettings,
+    sync: pushState, save: saveState, restore: restoreBounds, memory, quitting: () => quitting,
+    inGame: () => inGame(parse(wc.getURL())),
+    visible: () => pet?.isVisible(), pet: () => {
+      if (!inGame(parse(wc.getURL()))) return backToGame();
+      if (pet?.isVisible()) hidePet();
+      else if (win.isMinimized()) showPet(true);
+      else { requestPet = true; win.minimize(); }
+    },
+    reload: () => wc.loadURL(GAME.href).catch(() => {}),
+    flush: () => inGame(parse(wc.getURL())) && !wc.isCrashed()
+      ? wc.executeJavaScript('localStorage.removeItem("kafapp-cartes"); window.WorldCompte?.push()').catch(() => {}) : null,
+    check: () => manualCheck ? manualCheck() : "La vérification sera disponible dans quelques secondes."
+  });
   wc.on("before-input-event", keys);
   wc.on("will-navigate", (event, url) => { if (!allowed(parse(url))) { event.preventDefault(); outside(url); } });
   wc.on("will-redirect", (event, url) => { if (!allowed(parse(url))) { event.preventDefault(); outside(url); } });
@@ -453,6 +506,14 @@ function createWindow() {
   // Pas de réseau, site injoignable : une petite page qui réessaie toute seule.
   wc.on("did-fail-load", (event, code, description, url, mainFrame) => {
     if (!mainFrame || code === -3 || isOffline(parse(url))) return; // -3 : remplacé par une autre navigation
+    if (autoPet) { autoPet = false; win.show(); }
+    if (code === -400 || code === -402) {
+      if (!wc.repaired) {
+        wc.repaired = true;
+        session.defaultSession.clearCache().then(() => wc.loadURL(GAME.href)).catch(() => wc.loadFile(OFFLINE, { query: { u: GAME.href } }));
+        return;
+      }
+    }
     wc.loadFile(OFFLINE, { query: { u: allowed(parse(url)) ? url : GAME.href } });
   });
   // Le zoom gardé, remis une fois sur le jeu (il suit ensuite les rechargements).
@@ -460,7 +521,23 @@ function createWindow() {
   wc.on("did-finish-load", async () => {
     const url = parse(wc.getURL());
     if (zoom !== null && inGame(url)) { wc.setZoomLevel(zoom); zoom = null; }
-    if (inGame(url) && !(await connected()) && inGame(parse(wc.getURL()))) wc.loadFile(LOGIN);
+    if (!inGame(url)) return;
+    if (pet && !pet.isDestroyed()) pet.destroy();
+    const ok = await connected();
+    if (!win || !inGame(parse(wc.getURL()))) return;
+    if (!ok) {
+      autoPet = false;
+      if (desktop.mini()) await desktop.toggle(false);
+      win.show();
+      wc.loadFile(LOGIN);
+    } else if (win.isMinimized()) {
+      showPet().catch(() => {});
+    } else if (autoPet) {
+      autoPet = false;
+      requestPet = true;
+      win.showInactive();
+      win.minimize();
+    }
   });
   // Copier-coller au clic droit dans le tchat ; rien sur le jeu.
   wc.on("context-menu", (event, params) => {
@@ -477,7 +554,7 @@ function createWindow() {
   // Revenir sur la fenêtre éteint le clignotement de la barre des tâches.
   win.on("focus", () => { if (!MAC) win.flashFrame(false); hidePet(); });
   // Réduite : son perso sort sur la barre des tâches ; revenue, il rentre.
-  win.on("minimize", () => { pushState(); showPet().catch(() => {}); });
+  win.on("minimize", () => { pushState(); showPet(requestPet).catch(() => {}); requestPet = false; });
   win.on("restore", hidePet);
   win.on("restore", refreshDisplays);
   win.on("move", pushState);
@@ -494,7 +571,7 @@ function createWindow() {
 // ---------------------------------------------------------------- mises à jour de l'appli
 // Elle lit latest.yml dans la dernière Release GitHub ; sans réseau ou sans Release, rien ne se passe.
 function updates() {
-  if (!app.isPackaged) return;
+  if (!app.isPackaged || flag) { manualCheck = () => "Version de test locale."; return; }
   if (MAC) return macUpdates();
   const { autoUpdater } = require("electron-updater");
   autoUpdater.autoDownload = true;
@@ -509,7 +586,12 @@ function updates() {
     });
     if (response === 0) autoUpdater.quitAndInstall(true, true);
   });
-  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  manualCheck = async () => {
+    const result = await autoUpdater.checkForUpdates();
+    if (!result) return "Vérification indisponible.";
+    return result?.isUpdateAvailable ? "Mise à jour en téléchargement." : "Ton application est à jour.";
+  };
+  const check = () => manualCheck().catch(() => {});
   check();
   setInterval(check, UPDATE_EVERY);
 }
@@ -523,11 +605,13 @@ function macUpdates() {
     for (let i = 0; i < 3; i += 1) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
     return false;
   };
-  const check = async () => {
+  const check = async (manual = false) => {
     try {
-      const response = await net.fetch("https://github.com/immigreproduction-del/kafmonde/releases/latest/download/latest.yml", { cache: "no-store" });
+      const response = await net.fetch(RELEASE + "latest.yml", { cache: "no-store", signal: AbortSignal.timeout(8000) });
       const version = /^version:\s*([\d.]+)/m.exec(await response.text())?.[1];
-      if (!version || version === told || !newer(version, app.getVersion()) || !win) return;
+      if (!version || !win) return "Vérification indisponible.";
+      if (!newer(version, app.getVersion())) return "Ton application est à jour.";
+      if (!manual && version === told) return;
       told = version;
       const { response: choice } = await dialog.showMessageBox(win, {
         type: "info", title: "Kafmonde", buttons: ["Télécharger", "Plus tard"], defaultId: 0, cancelId: 1,
@@ -535,8 +619,10 @@ function macUpdates() {
         detail: "Télécharge-la, puis glisse Kafmonde dans Applications pour remplacer l'ancienne.",
       });
       if (choice === 0) await downloadMac();
-    } catch {}
+      return "Version " + version + " disponible.";
+    } catch { return "Vérification indisponible."; }
   };
+  manualCheck = () => check(true);
   check();
   setInterval(check, UPDATE_EVERY);
 }

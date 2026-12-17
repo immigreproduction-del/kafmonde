@@ -34,7 +34,7 @@ jobs:
         id: assets
         run: |
           names=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-          if grep -Fxq 'Kafmonde-Mac.dmg' <<< "$names"; then
+          if grep -Fxq 'Kafmonde-Mac.dmg' <<< "$names" && grep -Fxq 'Kafmonde-Mac-arm64.dmg' <<< "$names" && grep -Fxq 'Kafmonde-Mac-x64.dmg' <<< "$names"; then
             echo 'build=false' >> "$GITHUB_OUTPUT"
           else
             echo 'build=true' >> "$GITHUB_OUTPUT"
@@ -109,6 +109,12 @@ jobs:
 
       - name: Déposer l'appli dans la Release
         if: steps.assets.outputs.build == 'true'
-        run: gh release upload "$TAG" dist/arm64/Kafmonde-Mac-arm64.dmg dist/x64/Kafmonde-Mac-x64.dmg dist/Kafmonde-Mac.dmg --repo "$GITHUB_REPOSITORY"
+        run: |
+          names=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for file in dist/arm64/Kafmonde-Mac-arm64.dmg dist/x64/Kafmonde-Mac-x64.dmg dist/Kafmonde-Mac.dmg; do
+            if ! grep -Fxq "${file##*/}" <<< "$names"; then
+              gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
         env:
           GH_TOKEN: ${{ github.token }}
