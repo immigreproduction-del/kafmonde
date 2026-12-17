@@ -88,8 +88,27 @@ jobs:
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
           node release-validation/.github/mac-smoke.cjs "$binary" "$version"
 
+      - name: Préparer les DMG légers pour chaque processeur
+        if: steps.assets.outputs.build == 'true'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          for arch in arm64 x64; do
+            name="Kafmonde-Mac-$arch.dmg"
+            cpu="$arch"
+            if [ "$arch" = x64 ]; then cpu=x86_64; fi
+            npx electron-builder --mac dmg "--$arch" --publish never --config.directories.output="dist/$arch" --config.dmg.artifactName="$name" --config.mac.artifactName="$name"
+            file="dist/$arch/$name"
+            hdiutil verify "$file"
+            mount=$(mktemp -d)
+            hdiutil attach "$file" -mountpoint "$mount" -nobrowse -readonly
+            codesign --verify --deep --strict "$mount/Kafmonde.app"
+            test "$(lipo -archs "$mount/Kafmonde.app/Contents/MacOS/Kafmonde")" = "$cpu"
+            hdiutil detach "$mount" -force
+          done
+
       - name: Déposer l'appli dans la Release
         if: steps.assets.outputs.build == 'true'
-        run: gh release upload "$TAG" dist/Kafmonde-Mac.dmg --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" dist/arm64/Kafmonde-Mac-arm64.dmg dist/x64/Kafmonde-Mac-x64.dmg dist/Kafmonde-Mac.dmg --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

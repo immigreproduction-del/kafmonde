@@ -28,22 +28,40 @@ const ICON = path.join(__dirname, "build", CHRISTMAS ? "icon-noel.png" : "icon.p
 let win = null;
 // Sur Mac : les trois boutons ronds à gauche, le menu de l'appli en haut de l'écran, la pastille sur l'icône du Dock.
 const MAC = process.platform === "darwin";
-const DOWNLOAD_MAC = "https://github.com/immigreproduction-del/kafmonde/releases/latest/download/Kafmonde-Mac.dmg";
+const RELEASE = "https://github.com/immigreproduction-del/kafmonde/releases/latest/download/";
+async function downloadMac() {
+  const name = "Kafmonde-Mac-" + process.arch + ".dmg";
+  const available = await net.fetch(RELEASE + name, { method: "HEAD", signal: AbortSignal.timeout(6000) }).then(r => r.ok).catch(() => false);
+  return shell.openExternal(RELEASE + (available ? name : "Kafmonde-Mac.dmg"));
+}
 
 // ---------------------------------------------------------------- IPv4 pour le site et le serveur du jeu
-// Chez certains opérateurs (Free), la route IPv6 vers Cloudflare rame : 1 à 3 s par aller-retour au lieu
-// de 30 ms en IPv4. On résout donc ces deux adresses en IPv4 avant le démarrage (la règle doit être posée
-// avant que Chromium ne s'en serve) ; si la résolution échoue, rien ne change.
+// Conserver la préférence IPv4 pour les deux serveurs sans refaire un démarrage Node à chaque lancement.
 const SERVERS = ["immigreprod.pages.dev", "immigre-online.immigre-online.workers.dev"];
-function forceIPv4() {
-  try {
-    const script = `const dns=require("dns");Promise.all(${JSON.stringify(SERVERS)}.map((h)=>dns.promises.resolve4(h).then((a)=>[h,a[0]]).catch(()=>null))).then((r)=>process.stdout.write(JSON.stringify(r.filter(Boolean))))`;
-    const out = require("node:child_process").execFileSync(process.execPath, ["-e", script], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, timeout: 4000, windowsHide: true });
-    const rules = JSON.parse(String(out)).filter(([, ip]) => /^\d+\.\d+\.\d+\.\d+$/.test(ip)).map(([host, ip]) => `MAP ${host} ${ip}`);
-    if (rules.length) app.commandLine.appendSwitch("host-resolver-rules", rules.join(","));
-  } catch {}
+const routesFile = () => path.join(app.getPath("userData"), "routes.json");
+function useRoutes() {
+  let routes;
+  try { routes = JSON.parse(fs.readFileSync(routesFile(), "utf8")); } catch { return; }
+  if (!(routes.until > Date.now() && routes.until <= Date.now() + 3600000)) return;
+  const rules = SERVERS.filter(host => net4(routes[host])).map(host => "MAP " + host + " " + routes[host]);
+  if (rules.length) app.commandLine.appendSwitch("host-resolver-rules", rules.join(","));
 }
-if (!flag) forceIPv4();
+const net4 = ip => require("node:net").isIPv4(ip);
+async function refreshRoutes() {
+  if (flag) return;
+  const routes = { until: Date.now() + 3600000 };
+  await Promise.all(SERVERS.map(async host => {
+    try {
+      const [record] = await require("node:dns").promises.resolve4(host, { ttl: true });
+      if (net4(record.address)) {
+        routes[host] = record.address;
+        routes.until = Math.min(routes.until, Date.now() + record.ttl * 1000);
+      }
+    } catch {}
+  }));
+  if (Object.keys(routes).length > 1) await fs.promises.writeFile(routesFile(), JSON.stringify(routes)).catch(() => {});
+}
+if (!flag) useRoutes();
 
 // ---------------------------------------------------------------- images par seconde
 // Chromium suit la fréquence de l'écran (60 Hz le plus souvent). Pour viser 144 images par seconde sur un écran
@@ -166,13 +184,18 @@ ipcMain.handle("kafmonde:compte", async (event, { action, username, password } =
 // ---------------------------------------------------------------- le pont avec le jeu
 // Le jeu (et seulement lui) peut demander une notification Windows, une pastille sur l'icône de la barre des tâches,
 // faire clignoter la fenêtre, et passer en plein écran. Il reçoit l'état de la fenêtre pour caler son en-tête.
-const fromGame = (event) => inGame(parse(event.senderFrame?.url));
+const fromGame = event => win && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame && inGame(parse(event.senderFrame?.url));
+ipcMain.handle("kafmonde:memory", event => {
+  if (!fromGame(event)) return null;
+  return Math.round(app.getAppMetrics().reduce((n, m) => n + m.memory.workingSetSize, 0) / 1024);
+});
 function windowState() {
   if (!win || win.isDestroyed()) return null;
   const display = screen.getDisplayMatching(win.getBounds());
   const next = placement.target(screen.getAllDisplays(), display.id);
   return {
     fullscreen: win.isFullScreen(), maximized: win.isMaximized(), focused: win.isFocused(), bar: BAR_HEIGHT,
+    onBattery: powerMonitor.isOnBatteryPower(), minimized: win.isMinimized(),
     displayHz: Math.round(display.displayFrequency || 60), scaleFactor: display.scaleFactor, unlocked, wakeCount,
     nextDisplay: next ? { width: next.size.width, height: next.size.height, hz: Math.round(next.displayFrequency || 60) } : null,
   };
@@ -244,7 +267,10 @@ let petCount = 0;
 // laisse passer. (Laisser Windows transmettre les mouvements à une fenêtre qui les ignore ne marche pas partout.)
 let petBox = null;
 let petCatch = false;
-let petTimer = 0;
+let petTimer = 0, releasePet, lastPoint;
+function discardPet() {
+  if (pet && !pet.isDestroyed() && !pet.isVisible()) pet.destroy();
+}
 function petCursor() {
   if (!pet || pet.isDestroyed() || !pet.isVisible()) return;
   const point = screen.getCursorScreenPoint();
@@ -256,11 +282,19 @@ function petCursor() {
     petCatch = inside;
     pet.setIgnoreMouseEvents(!inside);
   }
-  pet.webContents.send("kafmonde:pet-mouse", { x, y, inside });
+  if (lastPoint && lastPoint.x === x && lastPoint.y === y && lastPoint.inside === inside) return;
+  lastPoint = { x, y, inside };
+  pet.webContents.send("kafmonde:pet-mouse", lastPoint);
 }
 function followCursor(on) {
-  clearInterval(petTimer);
-  petTimer = on ? setInterval(petCursor, 33) : 0;
+  clearTimeout(petTimer);
+  lastPoint = null;
+  const poll = () => {
+    const previous = lastPoint;
+    petCursor();
+    petTimer = setTimeout(poll, previous === lastPoint && !petCatch ? 85 : 33);
+  };
+  if (on) poll();
   if (!on) petCatch = false;
 }
 const petOn = () => loadSettings().pet !== false;
@@ -278,6 +312,7 @@ async function showPet() {
   try { look = JSON.parse(await win.webContents.executeJavaScript("JSON.stringify(window.WorldLook?.get?.() || null)")); } catch {}
   // Le temps de lire son apparence, il a pu revenir sur la fenêtre.
   if (!win || !win.isMinimized()) return;
+  clearTimeout(releasePet);
   const bounds = petBounds();
   if (pet && !pet.isDestroyed()) {
     pet.setBounds(bounds);
@@ -312,6 +347,8 @@ function hidePet() {
   if (pet && !pet.isDestroyed()) {
     pet.setIgnoreMouseEvents(true);
     pet.hide();
+    clearTimeout(releasePet);
+    releasePet = setTimeout(discardPet, 120000);
   }
 }
 function backToGame() {
@@ -440,7 +477,7 @@ function createWindow() {
   // Revenir sur la fenêtre éteint le clignotement de la barre des tâches.
   win.on("focus", () => { if (!MAC) win.flashFrame(false); hidePet(); });
   // Réduite : son perso sort sur la barre des tâches ; revenue, il rentre.
-  win.on("minimize", () => { showPet().catch(() => {}); });
+  win.on("minimize", () => { pushState(); showPet().catch(() => {}); });
   win.on("restore", hidePet);
   win.on("restore", refreshDisplays);
   win.on("move", pushState);
@@ -497,7 +534,7 @@ function macUpdates() {
         message: `La version ${version} de l'appli Kafmonde est sortie.`,
         detail: "Télécharge-la, puis glisse Kafmonde dans Applications pour remplacer l'ancienne.",
       });
-      if (choice === 0) shell.openExternal(DOWNLOAD_MAC);
+      if (choice === 0) await downloadMac();
     } catch {}
   };
   check();
@@ -540,9 +577,13 @@ else {
     // L'icône du Dock suit celle de la saison (bonnet de Noël en décembre).
     if (MAC) app.dock?.setIcon(ICON);
     for (const event of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(event, refreshDisplays);
-    powerMonitor.on("resume", () => { wakeCount++; refreshDisplays(); });
+    powerMonitor.on("on-ac", pushState);
+    powerMonitor.on("on-battery", pushState);
+    powerMonitor.on("resume", () => { wakeCount++; refreshDisplays(); refreshRoutes(); });
     createWindow();
-    updates();
+    refreshRoutes();
+    setInterval(refreshRoutes, 240000);
+    setTimeout(updates, 10000);
   });
   app.on("window-all-closed", () => app.quit());
 }

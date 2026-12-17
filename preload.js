@@ -40,6 +40,7 @@ if (/^https?:$/.test(location.protocol) && /^\/monde\/bureau(\.html)?$/.test(loc
 } else if (/^https?:$/.test(location.protocol) && location.pathname.startsWith("/monde")) {
   contextBridge.exposeInMainWorld("kafmondeApp", {
     ...windowApi,
+    memory: () => ipcRenderer.invoke("kafmonde:memory"),
     notify: (title, body, tag = "") => ipcRenderer.send("kafmonde:notify", { title: String(title), body: String(body), tag: String(tag) }),
     badge: (count, image = "") => ipcRenderer.send("kafmonde:badge", { count: Number(count) || 0, image: String(image) }),
     onOpen: (callback) => ipcRenderer.on("kafmonde:open", (_event, tag) => callback(tag)),

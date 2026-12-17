@@ -13,6 +13,14 @@ Ce que fait l'appli :
 - copier-coller au clic droit dans le tchat ;
 - l'appli se met à jour toute seule quand une nouvelle version est publiée (voir plus bas).
 
+## Version 1.8.0
+
+L’ouverture utilise les réponses IPv4 encore valables du lancement précédent. Le premier lancement utilise la résolution système. Le cache des cartes utilise la liste produite par `node scripts/monde-medias.mjs` dans le dépôt du site. Régénérer cette liste quand les médias changent.
+
+Quand la fenêtre passe derrière, le jeu vise au maximum 24 images/s. Le réglage automatique dans Fluidité limite le jeu à 30 images/s sur batterie et adapte les effets en cas de ralentissement. Les jauges indiquent la cadence, le ping, la mémoire des processus et la fréquence de l’écran.
+
+Chaque publication Mac conserve le DMG universel et ajoute deux téléchargements allégés, arm64 et x64. La vérification lance le DMG universel sur le Mac du workflow et contrôle la signature et l’architecture des deux autres.
+
 ## Version 1.7.0
 
 Avec plusieurs moniteurs, le bouton « Écran suivant » des réglages de fluidité permet de passer d’un écran à l’autre en mode fenêtré. Les dimensions sont indiquées en points logiques. La fréquence affichée suit le déplacement de la fenêtre.
